@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "417857920088",
+    "project_id": "namo-50852",
+    "storage_bucket": "namo-50852.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:417857920088:android:b2c9a2efedf909015efe2d",
+        "android_client_info": {
+          "package_name": "tj.namo.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD_eKUS-uY1VEiG9vxEz_vBGxkAIFGUass"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

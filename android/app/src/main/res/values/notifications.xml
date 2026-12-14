@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Push-уведомления (FCM). colors.xml не трогаем: его перезаписывает flutter_launcher_icons. -->
+<resources>
+    <color name="namo_notification">#B5122F</color>
+    <string name="namo_channel_id" translatable="false">namo_default</string>
+    <string name="namo_channel_name">Уведомления NAMO</string>
+</resources>
