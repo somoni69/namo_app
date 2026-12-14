@@ -103,6 +103,18 @@ class _WebShellState extends State<WebShell> with WidgetsBindingObserver {
     } else if (state == AppLifecycleState.paused) {
       if (Platform.isAndroid) web.pause();
     }
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      _saveCookies();
+    }
+  }
+
+  /// Android WebView пишет cookie на диск с задержкой (~30 с). Если закрыть
+  /// приложение смахиванием сразу после входа, сессия `tb` терялась и вход
+  /// приходилось повторять. Сохраняем cookie сразу.
+  void _saveCookies() {
+    if (!Platform.isAndroid) return;
+    unawaited(CookieManager.instance().flush().catchError((_) {}));
   }
 
   // ───────────────────────── навигация ─────────────────────────
@@ -417,6 +429,7 @@ class _WebShellState extends State<WebShell> with WidgetsBindingObserver {
                               await c.goBack();
                             }
                             if (url != null && LinkPolicy.isInternal(url)) {
+                              _saveCookies();
                               unawaited(PushService.instance.syncWithSession());
                             }
                           },
