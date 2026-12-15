@@ -1,0 +1,1351 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:html/dom.dart' as dom;
+import 'package:image_picker/image_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../api/models.dart';
+import '../api/namo_api.dart';
+import '../api/parsers.dart';
+import '../api/site_http.dart';
+import '../config.dart';
+import '../nav.dart';
+import '../pay/pay_flow.dart';
+import '../screens/login_screen.dart';
+import '../ui/author_tile.dart';
+import '../ui/kit.dart';
+import '../ui/request_card.dart';
+
+/// Страница сайта NAMO, нарисованная нативно.
+///
+/// Для разделов без отдельного экрана (настройки, уведомления, статьи, бренды,
+/// объявления бренда, отклики, формы): страница загружается с сайта, а её
+/// содержимое — заголовки, текст, списки, карточки авторов и заявок, кнопки и
+/// формы — рисуется виджетами приложения. Формы отправляются как в браузере;
+/// если сайт ведёт на анкету, чат или вкладку, открывается нативный экран.
+class SitePageScreen extends StatefulWidget {
+  const SitePageScreen({super.key, required this.url, this.title});
+
+  final Uri url;
+  final String? title;
+
+  @override
+  State<SitePageScreen> createState() => _SitePageScreenState();
+}
+
+class _SitePageScreenState extends State<SitePageScreen> {
+  late Uri _url = widget.url;
+  dom.Element? _root;
+  String _title = '';
+  String? _error;
+  String _cookie = '';
+  bool _busy = false;
+  int _gen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _title = widget.title ?? '';
+    _load(_url);
+  }
+
+  Future<void> _load(Uri u) async {
+    setState(() => _error = null);
+    try {
+      final res = await SiteHttp.instance.get(u.toString());
+      await _show(res, requested: u);
+    } on SiteException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  /// Ответ сайта: другая страница с нативным экраном — туда, иначе рисуем здесь.
+  Future<void> _show(SiteResponse res, {required Uri requested}) async {
+    if (!mounted) return;
+    final nav = Navigator.of(context);
+    final to = res.url;
+    if (!SiteHttp.isSite(to)) {
+      await Nav.open(context, to.toString());
+      if (_root == null && mounted) nav.maybePop();
+      return;
+    }
+    if (to.path.startsWith('/login') && to.path != requested.path) {
+      final ok = await LoginScreen.show(context);
+      if (!mounted) return;
+      if (ok) {
+        await _load(requested);
+      } else {
+        nav.maybePop();
+      }
+      return;
+    }
+    if (to.path != requested.path && (Nav.nativeFor(to) != null || Nav.tabFor(to) != null)) {
+      if (Nav.tabFor(to) != null && Nav.nativeFor(to) == null) {
+        Nav.open(context, to.toString());
+        return;
+      }
+      nav.pushReplacement(MaterialPageRoute(builder: (_) => Nav.nativeFor(to)!));
+      return;
+    }
+    if (res.status == 404) {
+      setState(() => _error = 'Страница не найдена.');
+      return;
+    }
+    final d = Parse.doc(res.body);
+    final root = d.querySelector('.dash-main') ?? d.querySelector('main') ?? d.body;
+    _cookie = await SiteHttp.instance.cookieHeader();
+    if (!mounted) return;
+    final h1 = (root?.querySelector('h1')?.text ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+    var title = h1.isNotEmpty ? h1 : (d.querySelector('title')?.text ?? '').replaceAll(RegExp(r'\s*—\s*NAMO.*$'), '').trim();
+    if (title.isEmpty) title = widget.title ?? '';
+    setState(() {
+      _url = to;
+      _root = root;
+      _title = title;
+      _gen++;
+    });
+  }
+
+  Future<void> _submit(SiteFormSubmit s) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final action = _url.resolve(s.action.isEmpty ? _url.toString() : s.action);
+      if (s.method == 'GET') {
+        final q = <String, String>{for (final e in s.fields) e.key: e.value};
+        final target = action.replace(queryParameters: q.isEmpty ? null : q);
+        if (target.path == _url.path) {
+          await _load(target);
+        } else {
+          await Nav.open(context, target.toString());
+        }
+        return;
+      }
+      final res = s.files.isEmpty
+          ? await SiteHttp.instance.postFields(action.toString(), s.fields)
+          : await SiteHttp.instance.multipart(action.toString(), s.fields, s.files);
+      unawaited(Session.instance.refresh());
+      if (!mounted) return;
+      if (res.status == 403) {
+        toast(context, 'Сайт не принял действие. Обновите страницу и попробуйте ещё раз.');
+        return;
+      }
+      await _show(res, requested: res.url);
+    } on SiteException catch (e) {
+      if (mounted) toast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _link(String href) async {
+    if (href.isEmpty || href.startsWith('#') || href.startsWith('javascript:')) return;
+    final u = _url.resolve(href);
+    if (SiteHttp.isSite(u) && u.path == _url.path && u.query != _url.query) {
+      await _load(u); // вкладки страницы: ?days=30, ?list=2
+      return;
+    }
+    await Nav.open(context, u.toString());
+    if (mounted && SiteHttp.isSite(u)) unawaited(_refreshQuiet());
+  }
+
+  Future<void> _refreshQuiet() async {
+    try {
+      final res = await SiteHttp.instance.get(_url.toString());
+      if (res.url.path == _url.path) await _show(res, requested: _url);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final root = _root;
+    return Scaffold(
+      backgroundColor: Brand.studio,
+      appBar: AppBar(
+        backgroundColor: Brand.studio,
+        surfaceTintColor: Brand.studio,
+        elevation: 0,
+        titleSpacing: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Brand.ink, size: 20),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: Text(_title, maxLines: 1, overflow: TextOverflow.ellipsis, style: BrandText.display(size: 19, weight: 800)),
+        bottom: _busy
+            ? const PreferredSize(
+                preferredSize: Size.fromHeight(2),
+                child: LinearProgressIndicator(minHeight: 2, color: Brand.red, backgroundColor: Brand.studio),
+              )
+            : null,
+      ),
+      body: root == null
+          ? (_error != null ? ErrorView(message: _error!, onRetry: () => _load(_url)) : const Loading())
+          : RefreshIndicator(
+              color: Brand.red,
+              onRefresh: () => _load(_url),
+              child: SiteHtmlView(
+                key: ValueKey(_gen),
+                root: root,
+                base: _url,
+                cookie: _cookie,
+                onLink: _link,
+                onSubmit: _submit,
+                skipFirstH1: _title.isNotEmpty,
+              ),
+            ),
+    );
+  }
+}
+
+/// Отправка формы: куда, как и что.
+class SiteFormSubmit {
+  SiteFormSubmit(this.method, this.action, this.fields, this.files);
+  final String method;
+  final String action;
+  final List<MapEntry<String, String>> fields;
+  final List<({String field, String name, List<int> bytes, String type})> files;
+}
+
+/// Содержимое страницы сайта нативными виджетами.
+class SiteHtmlView extends StatefulWidget {
+  const SiteHtmlView({
+    super.key,
+    required this.root,
+    required this.base,
+    required this.cookie,
+    required this.onLink,
+    required this.onSubmit,
+    this.skipFirstH1 = false,
+  });
+
+  final dom.Element root;
+  final Uri base;
+  final String cookie;
+  final Future<void> Function(String href) onLink;
+  final Future<void> Function(SiteFormSubmit s) onSubmit;
+  final bool skipFirstH1;
+
+  @override
+  State<SiteHtmlView> createState() => _SiteHtmlViewState();
+}
+
+class _SiteHtmlViewState extends State<SiteHtmlView> {
+  final _recognizers = <TapGestureRecognizer>[];
+  final _forms = <dom.Element, _FormState>{};
+  bool _h1Skipped = false;
+
+  @override
+  void dispose() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    for (final f in _forms.values) {
+      f.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    _recognizers.clear();
+    _h1Skipped = false;
+    final blocks = _blocks(widget.root, null);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(Ui.pad, 8, Ui.pad, 40),
+      children: blocks,
+    );
+  }
+
+  // ─────────────── разбор ───────────────
+
+  static const _skipTags = {
+    'script', 'style', 'svg', 'noscript', 'template', 'dialog', 'head', 'iframe', 'meta', 'link', 'canvas', 'object',
+  };
+  static const _skipClasses = {'sr', 'hp', 'crumb', 'side', 'strip-run', 'pass-eye', 'quick', 'ph', 'wz-top', 'tabs-scroll-hint'};
+  static const _inlineTags = {
+    'a', 'b', 'strong', 'i', 'em', 'span', 'small', 'time', 'code', 'br', 'abbr', 'sup', 'sub', 'u', 's', 'mark', 'bdi', 'q', 'cite',
+  };
+  static const _blockClasses = {'btn', 'list-link', 'chat-row', 'firm-row', 'set', 'post', 'print-link', 'tel-row', 'pass-row', 'badge', 'st'};
+
+  bool _skip(dom.Element e) {
+    if (_skipTags.contains(e.localName)) return true;
+    if (e.attributes.containsKey('hidden')) return true;
+    if (e.attributes['aria-hidden'] == 'true' && e.localName != 'img') return true;
+    // Поле файла сайт прячет (.sr), а кнопкой служит подпись: само поле нам нужно.
+    final control = e.localName == 'input' && const {'file', 'radio', 'checkbox'}.contains(e.attributes['type']);
+    if (!control && e.classes.any(_skipClasses.contains)) return true;
+    final type = e.attributes['type'];
+    if (e.localName == 'button' && type == 'button') return true; // кнопки только для скриптов сайта
+    return false;
+  }
+
+  bool _isInline(dom.Node n) {
+    if (n is dom.Text) return true;
+    if (n is! dom.Element) return false;
+    if (!_inlineTags.contains(n.localName)) return false;
+    if (n.classes.any(_blockClasses.contains)) return false;
+    return !n.children.any((c) => !_isInline(c));
+  }
+
+  List<Widget> _blocks(dom.Element e, _FormState? form) {
+    final out = <Widget>[];
+    final inline = <dom.Node>[];
+    void flush() {
+      if (inline.isEmpty) return;
+      final w = _paragraph(inline, _styleFor(e), form);
+      if (w != null) out.add(w);
+      inline.clear();
+    }
+
+    for (final n in e.nodes) {
+      if (n is dom.Element && _skip(n)) continue;
+      if (_isInline(n)) {
+        inline.add(n);
+        continue;
+      }
+      flush();
+      if (n is dom.Element) out.addAll(_block(n, form));
+    }
+    flush();
+    return out;
+  }
+
+  TextStyle _styleFor(dom.Element e) {
+    final c = e.classes;
+    if (c.contains('err') || c.contains('review-bad')) return BrandText.body(size: 14.5, weight: 600, color: Brand.red);
+    if (c.contains('muted') || c.contains('hint') || c.contains('meta') || c.contains('small') || e.localName == 'small') {
+      return BrandText.body(size: 14, color: Brand.ink3);
+    }
+    if (c.contains('lead')) return BrandText.body(size: 17, color: Brand.ink2);
+    return BrandText.body(size: 16, color: Brand.ink);
+  }
+
+  String _text(dom.Element? e) => (e?.text ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  Widget? _paragraph(List<dom.Node> nodes, TextStyle style, _FormState? form, {TextAlign align = TextAlign.start}) {
+    final spans = <InlineSpan>[];
+    for (final n in nodes) {
+      _inline(n, style, spans);
+    }
+    // убираем пустые края
+    final plain = spans.map((s) => s.toPlainText()).join();
+    if (plain.trim().isEmpty) return null;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Text.rich(TextSpan(children: spans), textAlign: align),
+    );
+  }
+
+  void _inline(dom.Node n, TextStyle style, List<InlineSpan> out) {
+    if (n is dom.Text) {
+      final t = n.text.replaceAll(RegExp(r'\s+'), ' ');
+      if (t.isNotEmpty) out.add(TextSpan(text: t, style: style));
+      return;
+    }
+    if (n is! dom.Element || _skip(n)) return;
+    switch (n.localName) {
+      case 'br':
+        out.add(TextSpan(text: '\n', style: style));
+        return;
+      case 'b' || 'strong':
+        style = style.copyWith(fontWeight: FontWeight.w700, fontVariations: const [FontVariation('wght', 700)]);
+      case 'i' || 'em':
+        style = style.copyWith(fontStyle: FontStyle.italic);
+      case 'small':
+        style = style.copyWith(fontSize: (style.fontSize ?? 16) - 2, color: Brand.ink3);
+      case 'a':
+        final href = n.attributes['href'] ?? '';
+        final r = TapGestureRecognizer()..onTap = () => _tapLink(n, href);
+        _recognizers.add(r);
+        out.add(TextSpan(
+          text: _text(n),
+          style: style.copyWith(color: Brand.ink, decoration: TextDecoration.underline, fontWeight: FontWeight.w600),
+          recognizer: r,
+        ));
+        return;
+    }
+    if (n.classes.contains('err')) style = style.copyWith(color: Brand.red);
+    for (final c in n.nodes) {
+      _inline(c, style, out);
+    }
+  }
+
+  void _tapLink(dom.Element a, String href) {
+    if (a.attributes.containsKey('data-pay')) {
+      PayFlow.start(context, _payAction(a));
+      return;
+    }
+    if (a.attributes.containsKey('data-share')) {
+      SharePlus.instance.share(ShareParams(text: widget.base.toString()));
+      return;
+    }
+    widget.onLink(href);
+  }
+
+  ContactAction _payAction(dom.Element el, {Map<String, String> form = const {}}) => ContactAction(
+        href: el.attributes['data-pay-next'] ?? el.attributes['href'] ?? widget.base.path,
+        payUrl: el.attributes['data-pay'],
+        payTitle: el.attributes['data-pay-title'] ?? 'Оплата',
+        payDone: el.attributes['data-pay-done'] ?? '',
+        amount: int.tryParse(el.attributes['data-pay-sum'] ?? '') ?? 0,
+        form: form,
+      );
+
+  List<Widget> _block(dom.Element e, _FormState? form) {
+    final tag = e.localName ?? '';
+    final c = e.classes;
+
+    // ── особые блоки сайта ──
+    if (c.contains('board') && e.querySelector('article.print') != null) return [_cardsGrid(e)];
+    if (c.contains('calls') || (tag == 'article' && c.contains('call'))) return _calls(e);
+    if (tag == 'article' && c.contains('print')) return [_cardsGrid(e.parent ?? e)];
+    if (tag == 'section' && c.contains('spark')) return [_spark(e)];
+    if (tag == 'dl' && c.contains('kpis')) return [_kpis(e)];
+    if (c.contains('tel-row')) return [_telRow(e, form)];
+    if (c.contains('pass-row')) return _blocks(e, form);
+
+    switch (tag) {
+      case 'h1':
+        if (widget.skipFirstH1 && !_h1Skipped) {
+          _h1Skipped = true;
+          return const [];
+        }
+        return [_heading(e, 28, 900, top: 6)];
+      case 'h2':
+        return [_heading(e, 21, 800, top: 18)];
+      case 'h3' || 'h4' || 'legend' || 'summary':
+        return [_heading(e, 17, 800, top: 12)];
+      case 'p' || 'blockquote' || 'figcaption' || 'caption':
+        final w = _paragraphOf(e, form);
+        if (w == null) return const [];
+        if (c.contains('msg') || c.contains('err-summary') || c.contains('todo')) return [_notice(w, c)];
+        return [w];
+      case 'hr':
+        return const [Divider(height: 28, color: Brand.line)];
+      case 'img':
+        return [_img(e)];
+      case 'video':
+        return [_img(e, src: e.attributes['poster'] ?? '')];
+      case 'ul' || 'ol':
+        return [_list(e, form, ordered: tag == 'ol')];
+      case 'dl':
+        return [_dl(e)];
+      case 'table':
+        return [_table(e)];
+      case 'details':
+        return [_details(e, form)];
+      case 'progress':
+        final v = double.tryParse(e.attributes['value'] ?? '') ?? 0;
+        final m = double.tryParse(e.attributes['max'] ?? '') ?? 100;
+        return [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: LinearProgressIndicator(value: m == 0 ? 0 : v / m, color: Brand.red, backgroundColor: Brand.sheet, minHeight: 6),
+          ),
+        ];
+      case 'form':
+        return [_FormView(key: ObjectKey(e), form: _forms.putIfAbsent(e, () => _FormState(e)), view: this)];
+      case 'a':
+        return [_blockLink(e, form)];
+      case 'button':
+        return [_button(e, form)];
+      case 'input' || 'select' || 'textarea':
+        return form == null ? const [] : [_control(e, form)];
+      case 'label':
+        return _label(e, form);
+    }
+    if ((tag == 'nav' || c.contains('tabs')) && e.children.isNotEmpty && e.children.every((x) => x.localName == 'a')) {
+      return [
+        SizedBox(
+          height: 52,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            children: [
+              for (final a in e.children) ...[
+                Pill(
+                  _text(a),
+                  selected: a.attributes['aria-current'] != null,
+                  onTap: () => _tapLink(a, a.attributes['href'] ?? ''),
+                ),
+                const SizedBox(width: 8),
+              ],
+            ],
+          ),
+        ),
+      ];
+    }
+    if (c.contains('badge') || c.contains('st')) {
+      return [Align(alignment: Alignment.centerLeft, child: Tag(_text(e), color: Brand.ink2, bg: Brand.sheet))];
+    }
+    final inner = _blocks(e, form);
+    if (inner.isEmpty) return const [];
+    if (c.contains('msg') || c.contains('err-summary') || c.contains('empty') || c.contains('band') || c.contains('todo') || c.contains('panel')) {
+      return [
+        _notice(
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: inner),
+          c,
+        ),
+      ];
+    }
+    if (c.contains('row-btns') || c.contains('item-acts') || c.contains('push-btns') || c.contains('slip-acts')) {
+      return [Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Wrap(spacing: 10, runSpacing: 10, children: inner))];
+    }
+    return inner;
+  }
+
+  Widget? _paragraphOf(dom.Element e, _FormState? form) {
+    if (e.children.any((ch) => !_isInline(ch) && !_skip(ch))) {
+      final inner = _blocks(e, form);
+      return inner.isEmpty ? null : Column(crossAxisAlignment: CrossAxisAlignment.start, children: inner);
+    }
+    return _paragraph(e.nodes, _styleFor(e), form);
+  }
+
+  Widget _heading(dom.Element e, double size, double weight, {double top = 12}) => Padding(
+        padding: EdgeInsets.only(top: top, bottom: 6),
+        child: Text(_text(e), style: BrandText.display(size: size, weight: weight)),
+      );
+
+  Widget _notice(Widget child, dom.CssClassSet c) {
+    final bad = c.contains('err-summary') || c.contains('msg-fix');
+    final band = c.contains('band');
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: bad ? Ui.redSoft : (band ? Ui.greenSoft : Brand.sheet),
+        borderRadius: BorderRadius.circular(Ui.radius),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _img(dom.Element e, {String? src}) {
+    final s = src ?? e.attributes['src'] ?? '';
+    if (s.isEmpty) return const SizedBox.shrink();
+    final w = double.tryParse(e.attributes['width'] ?? '');
+    final h = double.tryParse(e.attributes['height'] ?? '');
+    final small = w != null && w <= 120;
+    final img = ClipRRect(
+      borderRadius: BorderRadius.circular(small ? 10 : Ui.radius),
+      child: NetImage(s, cookie: widget.cookie, fit: BoxFit.cover),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: small
+            ? SizedBox(width: 64, height: 64, child: img)
+            : AspectRatio(aspectRatio: (w != null && h != null && h > 0) ? w / h : 4 / 3, child: img),
+      ),
+    );
+  }
+
+  Widget _list(dom.Element e, _FormState? form, {required bool ordered}) {
+    final items = e.children.where((li) => li.localName == 'li' && !_skip(li)).toList();
+    final plainLinks = items.every((li) => li.children.length == 1 && li.children.first.localName == 'a' && li.children.first.classes.isNotEmpty);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < items.length; i++)
+          if (plainLinks || e.classes.contains('list') || e.classes.contains('sess') || e.classes.contains('trust') || e.classes.contains('nums-list'))
+            Container(
+              decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.line))),
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: _blocks(items[i], form)),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 24,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 5),
+                      child: Text(ordered ? '${i + 1}.' : '•', style: BrandText.body(size: 16, color: Brand.ink2)),
+                    ),
+                  ),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: _blocks(items[i], form))),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+
+  Widget _dl(dom.Element e) {
+    final rows = <(String, String)>[];
+    for (final d in e.querySelectorAll('div')) {
+      final dt = _text(d.querySelector('dt'));
+      final dd = d.querySelectorAll('dd').map(_text).where((s) => s.isNotEmpty).join(' · ');
+      if (dt.isNotEmpty || dd.isNotEmpty) rows.add((dt, dd));
+    }
+    if (rows.isEmpty) {
+      final dts = e.querySelectorAll('dt');
+      final dds = e.querySelectorAll('dd');
+      for (var i = 0; i < dts.length && i < dds.length; i++) {
+        rows.add((_text(dts[i]), _text(dds[i])));
+      }
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Wrap(
+        spacing: 24,
+        runSpacing: 10,
+        children: [
+          for (final r in rows)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(r.$1, style: BrandText.body(size: 13.5, color: Brand.ink3)),
+                Text(r.$2, style: BrandText.body(size: 16, weight: 700, color: Brand.ink)),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _kpis(dom.Element e) {
+    final items = e.querySelectorAll('.kpi');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Wrap(
+        runSpacing: 16,
+        children: [
+          for (final k in items)
+            FractionallySizedBox(
+              widthFactor: .5,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(_text(k.querySelector('dd b')), style: BrandText.display(size: 28, weight: 900)),
+                  Text(_text(k.querySelector('dt')), style: BrandText.body(size: 14, color: Brand.ink3)),
+                  if (_text(k.querySelector('dd small')).isNotEmpty)
+                    Text(_text(k.querySelector('dd small')), style: BrandText.body(size: 13, color: Brand.ink3)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _table(dom.Element e) {
+    final head = e.querySelectorAll('thead th').map(_text).toList();
+    final rows = e.querySelectorAll('tbody tr');
+    return Column(
+      children: [
+        for (final r in rows)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.line))),
+            child: Wrap(
+              spacing: 18,
+              runSpacing: 4,
+              children: [
+                for (var i = 0; i < r.children.length; i++)
+                  Text.rich(TextSpan(children: [
+                    if (i < head.length) TextSpan(text: '${head[i]}: ', style: BrandText.body(size: 13.5, color: Brand.ink3)),
+                    TextSpan(text: _text(r.children[i]), style: BrandText.body(size: 15, weight: 600, color: Brand.ink)),
+                  ])),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _details(dom.Element e, _FormState? form) {
+    final summary = e.querySelector('summary');
+    final title = summary == null ? 'Подробнее' : _text(summary.querySelector('b') ?? summary);
+    final sub = summary?.querySelector('span') == null ? '' : _text(summary!.querySelector('span'));
+    final copy = e.clone(true)..querySelector('summary')?.remove();
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(bottom: 8),
+        initiallyExpanded: e.attributes.containsKey('open'),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        title: Text(title, style: BrandText.display(size: 17, weight: 800)),
+        subtitle: sub.isEmpty ? null : Text(sub, style: BrandText.body(size: 13.5, color: Brand.ink3)),
+        children: _blocks(copy, form),
+      ),
+    );
+  }
+
+  Widget _cardsGrid(dom.Element e) {
+    final cards = Parse.cards(e);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: cards.length,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 16,
+          childAspectRatio: .66,
+        ),
+        itemBuilder: (_, i) => AuthorTile(card: cards[i], aspect: .82),
+      ),
+    );
+  }
+
+  List<Widget> _calls(dom.Element e) {
+    final holder = Parse.doc('<div>${e.outerHtml}</div>');
+    final items = Parse.requests(holder);
+    if (items.isEmpty) {
+      // карточки объявлений в кабинете (без ссылки на бренд): рисуем как обычный блок
+      final out = <Widget>[];
+      for (final a in e.localName == 'article' ? [e] : e.querySelectorAll('article.call')) {
+        out.add(Container(
+          margin: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(border: Border.all(color: Brand.line), borderRadius: BorderRadius.circular(Ui.radius)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: _blocks(a, null)),
+        ));
+      }
+      return out;
+    }
+    return [
+      for (final r in items)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: RequestCard(r: r, onReply: () => widget.onLink(r.replyUrl)),
+        ),
+    ];
+  }
+
+  Widget _spark(dom.Element e) {
+    final title = _text(e.querySelector('h2'));
+    final bars = <(String, int)>[];
+    for (final r in e.querySelectorAll('rect')) {
+      final t = _text(r.querySelector('title'));
+      final m = RegExp(r'^(.*?):\s*(\d+)').firstMatch(t);
+      if (m != null) bars.add((m.group(1)!, int.parse(m.group(2)!)));
+    }
+    final max = bars.fold<int>(1, (a, b) => b.$2 > a ? b.$2 : a);
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: Brand.sheet, borderRadius: BorderRadius.circular(Ui.radius)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: BrandText.display(size: 17, weight: 800)),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 90,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (final b in bars)
+                  Expanded(
+                    child: Tooltip(
+                      message: '${b.$1}: ${b.$2}',
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 1),
+                        height: b.$2 == 0 ? 2 : 88 * b.$2 / max,
+                        decoration: BoxDecoration(
+                          color: b.$2 == 0 ? Brand.line : Brand.red,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (bars.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(children: [
+                Text(bars.first.$1, style: BrandText.body(size: 12.5, color: Brand.ink3)),
+                const Spacer(),
+                Text('сегодня', style: BrandText.body(size: 12.5, color: Brand.ink3)),
+              ]),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _blockLink(dom.Element a, _FormState? form) {
+    final href = a.attributes['href'] ?? '';
+    if (a.classes.contains('btn')) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Btn(
+          _text(a),
+          expand: false,
+          height: 46,
+          kind: a.classes.contains('btn-red') ? BtnKind.red : BtnKind.outline,
+          onPressed: () => _tapLink(a, href),
+        ),
+      );
+    }
+    if (a.classes.contains('firm-row')) {
+      final logo = a.querySelector('img')?.attributes['src'];
+      final body = a.querySelector('.firm-body');
+      return InkWell(
+        onTap: () => _tapLink(a, href),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.line))),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(width: 56, height: 56, child: NetImage(logo ?? '', placeholder: _text(a.querySelector('.firm-logo span')))),
+              ),
+              const SizedBox(width: 14),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: body == null ? const [] : _blocks(body, null))),
+            ],
+          ),
+        ),
+      );
+    }
+    // ссылка-карточка: подборка, статья, строка списка, уведомление
+    final imgs = a.querySelectorAll('img');
+    final strip = a.classes.contains('set') && imgs.isNotEmpty;
+    final copy = a.clone(true);
+    if (strip) copy.querySelector('.set-strip')?.remove();
+    final inner = _blocks(copy, form);
+    return InkWell(
+      onTap: () => _tapLink(a, href),
+      borderRadius: BorderRadius.circular(Ui.radius),
+      child: Container(
+        width: double.infinity,
+        margin: EdgeInsets.symmetric(vertical: a.classes.contains('list-link') ? 0 : 6),
+        padding: a.classes.contains('list-link') || a.classes.contains('chat-row')
+            ? const EdgeInsets.symmetric(vertical: 8)
+            : const EdgeInsets.all(14),
+        decoration: a.classes.contains('list-link') || a.classes.contains('chat-row')
+            ? null
+            : BoxDecoration(border: Border.all(color: Brand.line), borderRadius: BorderRadius.circular(Ui.radius)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (strip)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: SizedBox(
+                  height: 120,
+                  child: Row(children: [
+                    for (final i in imgs.take(3)) ...[
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: SizedBox.expand(child: NetImage(i.attributes['src'] ?? '')),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                  ]),
+                ),
+              ),
+            Row(
+              children: [
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: inner)),
+                const Icon(Icons.chevron_right_rounded, color: Brand.ink3),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ─────────────── формы ───────────────
+
+  Widget _telRow(dom.Element e, _FormState? form) {
+    final input = e.querySelector('input');
+    if (input == null || form == null) return const SizedBox.shrink();
+    return _control(input, form, prefix: _text(e.querySelector('b')));
+  }
+
+  List<Widget> _label(dom.Element e, _FormState? form) {
+    final box = e.querySelector('input[type=checkbox], input[type=radio]');
+    if (box != null && form != null) {
+      final copy = e.clone(true)..querySelector('input')?.remove();
+      final small = copy.querySelector('small');
+      final hint = _text(small);
+      small?.remove();
+      final err = copy.querySelector('.err');
+      final errText = _text(err);
+      err?.remove();
+      return [_check(box, form, _text(copy), hint, errText)];
+    }
+    // обычная подпись к полю
+    if (e.querySelector('input, select, textarea') == null) {
+      return [
+        Padding(
+          padding: const EdgeInsets.only(top: 10, bottom: 6),
+          child: Text(_text(e), style: BrandText.body(size: 14.5, weight: 700, color: Brand.ink)),
+        ),
+      ];
+    }
+    return _blocks(e, form);
+  }
+
+  Widget _check(dom.Element input, _FormState form, String label, String hint, String err) {
+    final radio = input.attributes['type'] == 'radio';
+    return StatefulBuilder(
+      builder: (context, set) {
+        final on = form.isChecked(input);
+        return InkWell(
+          onTap: () => set(() => form.toggle(input)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  radio
+                      ? (on ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded)
+                      : (on ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded),
+                  color: on ? Brand.ink : Brand.ink3,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(label, style: BrandText.body(size: 15.5, color: Brand.ink)),
+                      if (hint.isNotEmpty) Text(hint, style: BrandText.body(size: 13.5, color: Brand.ink3)),
+                      if (err.isNotEmpty) Text(err, style: BrandText.body(size: 13.5, color: Brand.red, weight: 600)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _button(dom.Element b, _FormState? form) {
+    final label = _text(b);
+    if (label.isEmpty) return const SizedBox.shrink();
+    final red = b.classes.contains('btn-red') || (b.attributes['type'] ?? 'submit') == 'submit' && b.classes.contains('btn-lg');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Btn(
+        label,
+        expand: b.classes.contains('btn-lg'),
+        height: 46,
+        kind: red ? BtnKind.red : BtnKind.outline,
+        onPressed: form == null ? null : () => _submitForm(form, b),
+      ),
+    );
+  }
+
+  Widget _control(dom.Element e, _FormState form, {String prefix = ''}) {
+    final tag = e.localName;
+    final type = (e.attributes['type'] ?? 'text').toLowerCase();
+    if (tag == 'input' && (type == 'hidden')) return const SizedBox.shrink();
+    if (tag == 'input' && (type == 'submit')) {
+      return Btn(e.attributes['value'] ?? 'Отправить', expand: false, onPressed: () => _submitForm(form, e));
+    }
+    if (tag == 'input' && (type == 'checkbox' || type == 'radio')) {
+      return _check(e, form, e.attributes['aria-label'] ?? '', '', '');
+    }
+    if (e.attributes.containsKey('disabled')) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Text(
+          tag == 'select' ? _text(e.querySelector('option[selected]') ?? e.querySelector('option')) : (e.attributes['value'] ?? ''),
+          style: BrandText.body(size: 16, color: Brand.ink3),
+        ),
+      );
+    }
+    if (tag == 'input' && type == 'file') return _FileField(input: e, form: form);
+    if (tag == 'select') return _SelectField(select: e, form: form);
+    final ctrl = form.controller(e);
+    final password = type == 'password';
+    final mode = e.attributes['inputmode'] ?? '';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: _TextInput(
+        ctrl: ctrl,
+        password: password,
+        multiline: tag == 'textarea',
+        hint: e.attributes['placeholder'] ?? '',
+        maxLength: int.tryParse(e.attributes['maxlength'] ?? ''),
+        prefix: prefix,
+        keyboard: type == 'tel'
+            ? TextInputType.phone
+            : (mode == 'numeric' || mode == 'decimal' || type == 'number')
+                ? const TextInputType.numberWithOptions(decimal: true)
+                : type == 'email'
+                    ? TextInputType.emailAddress
+                    : (mode == 'url' || type == 'url')
+                        ? TextInputType.url
+                        : tag == 'textarea'
+                            ? TextInputType.multiline
+                            : TextInputType.text,
+        onSubmit: tag == 'textarea' ? null : () => _submitForm(form, null),
+      ),
+    );
+  }
+
+  Future<void> _submitForm(_FormState form, dom.Element? button) async {
+    final f = form.element;
+    final confirm = button?.attributes['data-confirm'] ?? f.attributes['data-confirm'];
+    if (confirm != null && confirm.isNotEmpty) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: Brand.studio,
+          content: Text(confirm, style: BrandText.body(size: 16, color: Brand.ink)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(f.attributes['data-confirm-ok'] ?? 'Да'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    final fields = form.collect(button);
+    if (f.attributes.containsKey('data-pay')) {
+      await PayFlow.start(context, _payAction(f, form: {for (final e in fields) e.key: e.value}));
+      return;
+    }
+    final action = button?.attributes['formaction'] ?? f.attributes['action'] ?? '';
+    final method = (f.attributes['method'] ?? 'get').toUpperCase();
+    await widget.onSubmit(SiteFormSubmit(method, action, fields, await form.files()));
+  }
+}
+
+/// Значения одной формы: то, что ввёл человек, поверх значений со страницы.
+class _FormState {
+  _FormState(this.element);
+  final dom.Element element;
+  final _ctrls = <dom.Element, TextEditingController>{};
+  final _checked = <dom.Element, bool>{};
+  final _selects = <dom.Element, String>{};
+  final _files = <dom.Element, List<XFile>>{};
+
+  TextEditingController controller(dom.Element e) => _ctrls.putIfAbsent(
+        e,
+        () => TextEditingController(text: e.localName == 'textarea' ? e.text : (e.attributes['value'] ?? '')),
+      );
+
+  bool isChecked(dom.Element e) => _checked[e] ?? e.attributes.containsKey('checked');
+
+  void toggle(dom.Element e) {
+    if (e.attributes['type'] == 'radio') {
+      final name = e.attributes['name'];
+      for (final r in element.querySelectorAll('input[type=radio]')) {
+        if (r.attributes['name'] == name) _checked[r] = false;
+      }
+      _checked[e] = true;
+    } else {
+      _checked[e] = !isChecked(e);
+    }
+  }
+
+  String selectValue(dom.Element s) {
+    final v = _selects[s];
+    if (v != null) return v;
+    final sel = s.querySelector('option[selected]') ?? s.querySelector('option');
+    return sel?.attributes['value'] ?? _txt(sel);
+  }
+
+  void setSelect(dom.Element s, String v) => _selects[s] = v;
+  List<XFile> filesOf(dom.Element e) => _files[e] ?? const [];
+  void setFiles(dom.Element e, List<XFile> f) => _files[e] = f;
+
+  static String _txt(dom.Element? e) => (e?.text ?? '').trim();
+
+  /// Поля в том порядке и виде, как их отправил бы браузер.
+  List<MapEntry<String, String>> collect(dom.Element? button) {
+    final out = <MapEntry<String, String>>[];
+    for (final e in element.querySelectorAll('input, select, textarea')) {
+      final name = e.attributes['name'];
+      if (name == null || name.isEmpty || e.attributes.containsKey('disabled')) continue;
+      final type = (e.attributes['type'] ?? 'text').toLowerCase();
+      if (e.localName == 'select') {
+        out.add(MapEntry(name, selectValue(e)));
+      } else if (e.localName == 'textarea') {
+        out.add(MapEntry(name, controller(e).text));
+      } else if (type == 'checkbox' || type == 'radio') {
+        if (isChecked(e)) out.add(MapEntry(name, e.attributes['value'] ?? 'on'));
+      } else if (type == 'file' || type == 'submit' || type == 'button' || type == 'image') {
+        continue;
+      } else if (type == 'hidden') {
+        out.add(MapEntry(name, e.attributes['value'] ?? ''));
+      } else {
+        out.add(MapEntry(name, _ctrls[e]?.text ?? (e.attributes['value'] ?? '')));
+      }
+    }
+    final bn = button?.attributes['name'];
+    if (bn != null && bn.isNotEmpty) out.add(MapEntry(bn, button!.attributes['value'] ?? ''));
+    return out;
+  }
+
+  Future<List<({String field, String name, List<int> bytes, String type})>> files() async {
+    final out = <({String field, String name, List<int> bytes, String type})>[];
+    for (final e in _files.entries) {
+      final field = e.key.attributes['name'] ?? 'file';
+      for (final f in e.value) {
+        final lower = f.name.toLowerCase();
+        final type = f.mimeType ??
+            (lower.endsWith('.mp4') || lower.endsWith('.mov')
+                ? 'video/mp4'
+                : lower.endsWith('.png')
+                    ? 'image/png'
+                    : 'image/jpeg');
+        out.add((field: field, name: f.name, bytes: await f.readAsBytes(), type: type));
+      }
+    }
+    return out;
+  }
+
+  void dispose() {
+    for (final c in _ctrls.values) {
+      c.dispose();
+    }
+  }
+}
+
+class _FormView extends StatelessWidget {
+  const _FormView({super.key, required this.form, required this.view});
+  final _FormState form;
+  final _SiteHtmlViewState view;
+
+  @override
+  Widget build(BuildContext context) {
+    final blocks = view._blocks(form.element, form);
+    // У формы из одной кнопки (действие) — только кнопка.
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: blocks);
+  }
+}
+
+class _TextInput extends StatefulWidget {
+  const _TextInput({
+    required this.ctrl,
+    required this.password,
+    required this.multiline,
+    required this.hint,
+    required this.maxLength,
+    required this.prefix,
+    required this.keyboard,
+    required this.onSubmit,
+  });
+
+  final TextEditingController ctrl;
+  final bool password;
+  final bool multiline;
+  final String hint;
+  final int? maxLength;
+  final String prefix;
+  final TextInputType keyboard;
+  final VoidCallback? onSubmit;
+
+  @override
+  State<_TextInput> createState() => _TextInputState();
+}
+
+class _TextInputState extends State<_TextInput> {
+  bool _show = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: widget.ctrl,
+      obscureText: widget.password && !_show,
+      minLines: widget.multiline ? 3 : 1,
+      maxLines: widget.multiline ? 8 : 1,
+      maxLength: widget.maxLength,
+      keyboardType: widget.keyboard,
+      textInputAction: widget.multiline ? TextInputAction.newline : TextInputAction.done,
+      onSubmitted: widget.onSubmit == null ? null : (_) => widget.onSubmit!(),
+      style: BrandText.body(size: 16, color: Brand.ink, weight: 500),
+      decoration: InputDecoration(
+        hintText: widget.hint,
+        hintStyle: BrandText.body(size: 16, color: Brand.ink3),
+        counterText: '',
+        filled: true,
+        fillColor: Brand.sheet,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+        prefixIcon: widget.prefix.isEmpty
+            ? null
+            : Padding(
+                padding: const EdgeInsets.only(left: 16, right: 8),
+                child: Text(widget.prefix, style: BrandText.body(size: 16, weight: 700, color: Brand.ink)),
+              ),
+        prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+        suffixIcon: widget.password
+            ? TextButton(
+                onPressed: () => setState(() => _show = !_show),
+                child: Text(_show ? 'Скрыть' : 'Показать', style: BrandText.body(size: 14, weight: 600, color: Brand.ink2)),
+              )
+            : null,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(Ui.radius), borderSide: BorderSide.none),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(Ui.radius),
+          borderSide: const BorderSide(color: Brand.ink, width: 1.4),
+        ),
+      ),
+    );
+  }
+}
+
+class _SelectField extends StatefulWidget {
+  const _SelectField({required this.select, required this.form});
+  final dom.Element select;
+  final _FormState form;
+
+  @override
+  State<_SelectField> createState() => _SelectFieldState();
+}
+
+class _SelectFieldState extends State<_SelectField> {
+  @override
+  Widget build(BuildContext context) {
+    final opts = widget.select
+        .querySelectorAll('option')
+        .map((o) => (o.text.trim(), o.attributes['value'] ?? o.text.trim()))
+        .toList();
+    final value = widget.form.selectValue(widget.select);
+    final label = opts.where((o) => o.$2 == value).map((o) => o.$1).firstOrNull ?? '';
+    // «Другой вариант»: поле <имя>_other показываем, когда выбран он
+    final name = widget.select.attributes['name'] ?? '';
+    final other = widget.form.element.querySelector('input[name="${name}_other"]');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Material(
+            color: Brand.sheet,
+            borderRadius: BorderRadius.circular(Ui.radius),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(Ui.radius),
+              onTap: () async {
+                final v = await pickOne(context, title: label.isEmpty ? 'Выберите' : label, options: opts, current: value);
+                if (v != null) setState(() => widget.form.setSelect(widget.select, v));
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(label.isEmpty ? 'Выберите' : label, style: BrandText.body(size: 16, color: Brand.ink, weight: 500))),
+                    const Icon(Icons.expand_more_rounded, color: Brand.ink2),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (other != null && value == '__other')
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: _TextInput(
+                ctrl: widget.form.controller(other),
+                password: false,
+                multiline: false,
+                hint: other.attributes['placeholder'] ?? 'Ваш вариант',
+                maxLength: int.tryParse(other.attributes['maxlength'] ?? ''),
+                prefix: '',
+                keyboard: TextInputType.text,
+                onSubmit: null,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FileField extends StatefulWidget {
+  const _FileField({required this.input, required this.form});
+  final dom.Element input;
+  final _FormState form;
+
+  @override
+  State<_FileField> createState() => _FileFieldState();
+}
+
+class _FileFieldState extends State<_FileField> {
+  Future<void> _pick() async {
+    final multiple = widget.input.attributes.containsKey('multiple');
+    final accept = widget.input.attributes['accept'] ?? 'image/*';
+    final picker = ImagePicker();
+    try {
+      List<XFile> files;
+      if (accept.contains('video')) {
+        files = await picker.pickMultipleMedia(maxWidth: 2048, maxHeight: 2048, imageQuality: 88);
+      } else if (multiple) {
+        files = await picker.pickMultiImage(maxWidth: 2048, maxHeight: 2048, imageQuality: 88);
+      } else {
+        final f = await picker.pickImage(source: ImageSource.gallery, maxWidth: 2048, maxHeight: 2048, imageQuality: 88);
+        files = f == null ? [] : [f];
+      }
+      if (!multiple && files.length > 1) files = files.take(1).toList();
+      final max = int.tryParse(widget.input.attributes['data-max'] ?? '');
+      if (max != null && files.length > max) files = files.take(max).toList();
+      if (files.isNotEmpty) setState(() => widget.form.setFiles(widget.input, files));
+    } on PlatformException {
+      if (mounted) toast(context, 'Нет доступа к фото. Разрешите его в настройках телефона.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final files = widget.form.filesOf(widget.input);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Btn(files.isEmpty ? 'Выбрать фото' : 'Выбрать другие', icon: Icons.photo_library_outlined, kind: BtnKind.outline, height: 46, expand: false, onPressed: _pick),
+          if (files.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: SizedBox(
+                height: 84,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: files.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (_, i) => ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: SizedBox(
+                      width: 84,
+                      child: FutureBuilder<Uint8List>(
+                        future: files[i].readAsBytes(),
+                        builder: (_, snap) => snap.hasData
+                            ? Image.memory(snap.data!, fit: BoxFit.cover, cacheWidth: 200, errorBuilder: (_, _, _) => const ColoredBox(color: Brand.ink, child: Icon(Icons.videocam_rounded, color: Colors.white)))
+                            : const ColoredBox(color: Brand.sheet),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

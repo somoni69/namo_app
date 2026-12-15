@@ -14,14 +14,14 @@ void main() {
       expect(c('HTTPS://NAMO.TJ/me'), LinkTarget.inApp);
     });
 
-    test('оплата скрыта: SmartPay и /pay/ не открываются нигде', () {
-      expect(c('https://smartpay.tj/pay/abc'), LinkTarget.block);
-      expect(c('https://checkout.smartpay.tj/invoice/123'), LinkTarget.block);
-      expect(c('https://api.pay.smartpay.tj/x'), LinkTarget.block);
-      expect(c('https://namo.tj/pay/tok123'), LinkTarget.block);
-      expect(c('https://namo.tj/pay/done?k=top'), LinkTarget.block);
-      expect(c('https://www.namo.tj/PAY/x'), LinkTarget.block);
-      expect(c('https://tntboard.net/pay/x'), LinkTarget.block);
+    test('оплата как на сайте: SmartPay и /pay/ открываются в приложении', () {
+      expect(c('https://smartpay.tj/pay/abc'), LinkTarget.inApp);
+      expect(c('https://checkout.smartpay.tj/invoice/123'), LinkTarget.inApp);
+      expect(c('https://api.pay.smartpay.tj/x'), LinkTarget.inApp);
+      expect(c('https://namo.tj/pay/tok123'), LinkTarget.inApp);
+      expect(c('https://namo.tj/pay/done?k=top'), LinkTarget.inApp);
+      expect(c('https://www.namo.tj/PAY/x'), LinkTarget.inApp);
+      expect(c('https://tntboard.net/pay/x'), LinkTarget.inApp);
       expect(c('https://notsmartpay.tj/'), LinkTarget.external);
       expect(c('https://namo.tj/payments-info'), LinkTarget.inApp);
       expect(c('https://namo.tj/p/12'), LinkTarget.inApp);

@@ -1,0 +1,330 @@
+import 'package:html/dom.dart';
+import 'package:html/parser.dart' as html;
+
+import 'models.dart';
+
+/// Разбор страниц namo.tj в данные нативных экранов.
+///
+/// Сайт отдаёт HTML (JSON-API для каталога и анкет пока нет), поэтому здесь
+/// опора на классы из шаблонов talent-board-v2/site/templates: _macros.html
+/// (карточка .print), profile.html, requests.html, _chat_rows.html,
+/// dash_creator.html, dash_brand.html. Меняется шаблон — правится этот файл.
+abstract final class Parse {
+  static String _t(Element? e) => (e?.text ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  static Document doc(String body) => html.parse(body);
+
+  // ─────────────────────────── каталог ───────────────────────────
+
+  static List<AuthorCard> cards(Node root) {
+    final out = <AuthorCard>[];
+    final els = root is Document
+        ? root.querySelectorAll('article.print')
+        : (root as Element).querySelectorAll('article.print');
+    for (final a in els) {
+      final link = a.querySelector('a.print-link');
+      final href = link?.attributes['href'] ?? '';
+      final id =
+          RegExp(r'/p/(\d+)').firstMatch(href)?.group(1) ?? a.querySelector('[data-fav]')?.attributes['data-fav'];
+      if (id == null) continue;
+      final imgs = a.querySelectorAll('.print-crop img');
+      final lines = a.querySelectorAll('.print-line').map(_t).where((s) => s.isNotEmpty).toList();
+      out.add(
+        AuthorCard(
+          id: id,
+          name: _t(a.querySelector('.print-name')),
+          line: lines.isNotEmpty ? lines.first : '',
+          extra: lines.skip(1).toList(),
+          terms: _t(a.querySelector('.print-price')),
+          photo: imgs.isNotEmpty ? (imgs.first.attributes['src'] ?? '') : '',
+          badges: a.querySelectorAll('.print-badges .badge').map(_t).toList(),
+          hasVideo: a.querySelector('.tag-video') != null,
+        ),
+      );
+    }
+    return out;
+  }
+
+  static CatalogOptions catalogOptions(Document d) {
+    final kinds = <SpecItem>[];
+    for (final a in d.querySelectorAll('.rail-kinds a[data-kind]')) {
+      final label = _t(a).replaceAll(RegExp(r'\s*\d+$'), '');
+      kinds.add(SpecItem(label, a.attributes['data-kind'] ?? ''));
+    }
+    List<SpecItem> opts(String sel) => d
+        .querySelectorAll('$sel option')
+        .where((o) => (o.attributes['value'] ?? '').isNotEmpty)
+        .map((o) => SpecItem(_t(o), o.attributes['value']!))
+        .toList();
+    final cities = opts('#f-city').map((s) => s.value).toList();
+    final sorts = opts('#sort');
+    return CatalogOptions(
+      kinds: kinds.isEmpty ? CatalogOptions.fallback.kinds : kinds,
+      cities: cities.isEmpty ? CatalogOptions.fallback.cities : cities,
+      sorts: sorts.isEmpty ? CatalogOptions.fallback.sorts : sorts,
+      budgets: opts('#f-budget'),
+    );
+  }
+
+  // ─────────────────────────── анкета ───────────────────────────
+
+  static AuthorProfile profile(String id, Document d) {
+    final media = <MediaItem>[];
+    for (final s in d.querySelectorAll('.reel .g-slide')) {
+      final video = s.querySelector('video');
+      if (video != null) {
+        media.add(MediaItem(image: video.attributes['poster'] ?? '', video: video.attributes['src']));
+        continue;
+      }
+      final img = s.querySelector('img');
+      if (img == null) continue;
+      media.add(MediaItem(image: img.attributes['src'] ?? '', full: img.attributes['data-full']));
+    }
+
+    final spec = <SpecItem>[];
+    for (final row in d.querySelectorAll('dl.spec > div')) {
+      final dt = _t(row.querySelector('dt'));
+      final dd = _t(row.querySelector('dd'));
+      if (dt.isNotEmpty && dd.isNotEmpty) spec.add(SpecItem(dt, dd));
+    }
+
+    final trust = d
+        .querySelectorAll('ul.trust li')
+        .map((li) => TrustItem(_t(li.querySelector('b')), _t(li.querySelector('span'))))
+        .where((t) => t.title.isNotEmpty)
+        .toList();
+
+    final facts = <FactBlock>[];
+    for (final h in d.querySelectorAll('.bio h2.facts-h')) {
+      final box = h.parent;
+      if (box == null) continue;
+      final rows = box
+          .querySelectorAll('.nums-list li')
+          .map((li) {
+            final spans = li.children;
+            final label = spans.isNotEmpty ? _t(spans.first) : '';
+            final value = spans.length > 1 ? _t(spans.last) : '';
+            return SpecItem(label, value);
+          })
+          .where((s) => s.label.isNotEmpty)
+          .toList();
+      final clone = box.clone(true);
+      clone.querySelector('h2')?.remove();
+      clone.querySelector('.nums-list')?.remove();
+      facts.add(FactBlock(_t(h), rows: rows, text: rows.isEmpty ? _t(clone) : ''));
+    }
+
+    final similarHead = d.querySelectorAll('.section-head h2').where((h) => _t(h).startsWith('Похож'));
+    var similar = <AuthorCard>[];
+    if (similarHead.isNotEmpty) {
+      final section = similarHead.first.parent?.parent;
+      if (section != null) similar = cards(section);
+    }
+
+    ContactAction? contact;
+    final c = d.querySelector('aside.contact a.btn-red') ?? d.querySelector('[data-sticky-cta] a.btn-red');
+    if (c != null) {
+      contact = ContactAction(
+        href: c.attributes['data-go'] ?? c.attributes['href'] ?? '/chat/new/$id',
+        payUrl: c.attributes['data-pay'],
+        payTitle: c.attributes['data-pay-title'] ?? 'Разговор с автором',
+        payDone: c.attributes['data-pay-done'] ?? '',
+        amount: int.tryParse(c.attributes['data-pay-sum'] ?? '') ?? 0,
+        label: _t(c),
+        note: _t(d.querySelector('aside.contact .slip-note')),
+      );
+    }
+
+    final report = d.querySelector('.slip-report a')?.attributes['href'];
+    final crumb = d.querySelector('a.crumb')?.attributes['href'] ?? '/catalog';
+    return AuthorProfile(
+      id: id,
+      name: _t(d.querySelector('header.who h1')),
+      sub: _t(d.querySelector('header.who .who-sub')),
+      badges: d.querySelectorAll('header.who .badge').map(_t).toList(),
+      media: media,
+      spec: spec,
+      about: _t(d.querySelector('.bio-text')),
+      trust: trust,
+      facts: facts,
+      similar: similar,
+      contact: contact,
+      reportUrl: report,
+      note: _t(d.querySelector('.bio .note-line')),
+      kindUrl: crumb,
+    );
+  }
+
+  // ─────────────────────────── заявки брендов ───────────────────────────
+
+  static List<BrandRequest> requests(Document d) {
+    final out = <BrandRequest>[];
+    for (final a in d.querySelectorAll('article.call')) {
+      final link = a.querySelector('h2 a');
+      final href = link?.attributes['href'] ?? '';
+      final id = RegExp(r'/b/(\d+)').firstMatch(href)?.group(1);
+      if (id == null) continue;
+      final facts = a
+          .querySelectorAll('.call-foot dl > div')
+          .map((r) => SpecItem(_t(r.querySelector('dt')), _t(r.querySelector('dd'))))
+          .where((s) => s.label.isNotEmpty)
+          .toList();
+      final reply = a.querySelector('.call-foot a.btn');
+      out.add(
+        BrandRequest(
+          id: id,
+          brand: _t(link),
+          logo: a.querySelector('.firm-logo img')?.attributes['src'],
+          initials: _t(a.querySelector('.firm-logo span')),
+          who: _t(a.querySelector('.call-who')),
+          task: _t(a.querySelector('.call-task')),
+          facts: facts,
+          badges: a.querySelectorAll('.call-badges .badge').map(_t).toList(),
+          replyUrl: reply?.attributes['href'] ?? '/b/$id/reply',
+          meta: _t(a.querySelector('.call-what')),
+        ),
+      );
+    }
+    return out;
+  }
+
+  // ─────────────────────────── чаты ───────────────────────────
+
+  static List<ChatRow> chatRows(Document d) {
+    final out = <ChatRow>[];
+    for (final a in d.querySelectorAll('a.chat-row')) {
+      final id = int.tryParse(RegExp(r'/me/chats/(\d+)').firstMatch(a.attributes['href'] ?? '')?.group(1) ?? '');
+      if (id == null) continue;
+      final nameBox = a.querySelector('.chat-row-name');
+      final count = _t(a.querySelector('.chat-count')).replaceAll(RegExp(r'\D'), '');
+      out.add(
+        ChatRow(
+          id: id,
+          name: _t(nameBox?.querySelector('b')),
+          role: _t(nameBox?.querySelector('small')),
+          last: _t(a.querySelector('.chat-row-last')),
+          when: _t(a.querySelector('.chat-row-side time')),
+          unread: int.tryParse(count) ?? 0,
+          photo: a.querySelector('.face img')?.attributes['src'],
+        ),
+      );
+    }
+    return out;
+  }
+
+  static ChatHead chatHead(Document d) {
+    final head = d.querySelector('header.chat-head');
+    final h1 = head?.querySelector('h1');
+    final who = head?.querySelector('.chat-head-who');
+    final sub = who?.children.where((e) => e.localName != 'h1').map(_t).where((s) => s.isNotEmpty).join(' ');
+    return ChatHead(
+      name: _t(h1),
+      role: sub ?? '',
+      photo: head?.querySelector('.face img')?.attributes['src'],
+      profileUrl: h1?.querySelector('a')?.attributes['href'],
+    );
+  }
+
+  // ─────────────────────────── кабинет ───────────────────────────
+
+  static Me me(Uri url, Document d) {
+    final path = url.path;
+    final role = path.startsWith('/me/brand')
+        ? 'brand'
+        : path.startsWith('/me/creator')
+        ? 'creator'
+        : 'none';
+    final head = d.querySelector('.dash-head');
+    final st = head?.querySelector('.st');
+    final stCode = (st?.classes.firstWhere((c) => c.startsWith('st-'), orElse: () => '') ?? '').replaceFirst('st-', '');
+    String? profileUrl;
+    for (final a in head?.querySelectorAll('a') ?? const <Element>[]) {
+      final h = a.attributes['href'] ?? '';
+      if (RegExp(r'^/p/\d+').hasMatch(h)) profileUrl = h;
+    }
+    final kpis = d.querySelectorAll('dl.kpis .kpi').map((k) {
+      return Kpi(_t(k.querySelector('dt')), _t(k.querySelector('dd b')), hint: _t(k.querySelector('dd small')));
+    }).toList();
+
+    final tips = <CabinetLink>[];
+    final replies = <MyReply>[];
+    for (final block in d.querySelectorAll('section.block')) {
+      final title = _t(block.querySelector('h2'));
+      if (title.startsWith('Что добавить')) {
+        for (final a in block.querySelectorAll('a.list-link')) {
+          final span = a.querySelector('span');
+          final small = span?.querySelector('small');
+          final why = _t(small);
+          small?.remove();
+          tips.add(CabinetLink(_t(span), a.attributes['href'] ?? '/me/creator/profile', hint: why));
+        }
+      } else if (title.startsWith('Мои отклики')) {
+        for (final a in block.querySelectorAll('a.list-link')) {
+          final span = a.querySelector('span');
+          final smalls = span?.querySelectorAll('small') ?? const <Element>[];
+          final st = span?.querySelector('.st');
+          final code = (st?.classes.firstWhere((c) => c.startsWith('st-'), orElse: () => '') ?? '').replaceFirst(
+            'st-',
+            '',
+          );
+          final what = smalls.isNotEmpty && smalls.first.querySelector('.st') == null ? _t(smalls.first) : '';
+          for (final s in smalls) {
+            s.remove();
+          }
+          replies.add(
+            MyReply(
+              title: _t(span),
+              what: what,
+              status: _t(st),
+              code: code,
+              date: _t(a.querySelector('time')),
+              href: a.attributes['href'] ?? '/me/creator',
+            ),
+          );
+        }
+      }
+    }
+
+    ContactAction? top;
+    final topForm = d.querySelector('form[action="/me/creator/top"]');
+    if (topForm != null) {
+      top = ContactAction(
+        href: topForm.attributes['data-pay-next'] ?? '/me/creator',
+        payUrl: topForm.attributes['data-pay'],
+        payTitle: topForm.attributes['data-pay-title'] ?? 'ТОП анкеты',
+        payDone: topForm.attributes['data-pay-done'] ?? '',
+        amount: int.tryParse(topForm.attributes['data-pay-sum'] ?? '') ?? 0,
+        label: _t(topForm.querySelector('button')),
+        note: _t(topForm.parent?.querySelector('small')),
+        form: {
+          for (final i in topForm.querySelectorAll('input[type=hidden]'))
+            if ((i.attributes['name'] ?? '').isNotEmpty) i.attributes['name']!: i.attributes['value'] ?? '',
+        },
+      );
+    }
+
+    final headText = head?.querySelector('.dash-head-who p');
+    return Me(
+      role: role,
+      name: _t(head?.querySelector('h1')),
+      status: st != null ? _t(st) : _t(headText),
+      statusCode: stCode,
+      photo: head?.querySelector('.face img')?.attributes['src'],
+      profileUrl: profileUrl,
+      kpis: kpis,
+      tips: tips,
+      replies: replies,
+      payTop: top,
+      hasProfile: profileUrl != null || (role == 'creator' && d.querySelector('.empty a[href="/add"]') == null),
+    );
+  }
+
+  /// Подпись к ошибке формы со страницы (`.err`, `.msg-err`).
+  static String formError(Document d) {
+    for (final sel in ['.err:not([hidden])', '.msg-err', '.form-err', 'p.err']) {
+      final t = _t(d.querySelector(sel));
+      if (t.isNotEmpty) return t;
+    }
+    return '';
+  }
+}

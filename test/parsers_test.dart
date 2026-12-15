@@ -1,0 +1,154 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:namo_app/api/models.dart';
+import 'package:namo_app/api/parsers.dart';
+
+// Разметка — по шаблонам talent-board-v2/site/templates (данные выдуманы).
+const _card = '''
+<div class="board"><article class="print" data-card>
+  <a class="print-link" href="/p/12" data-card-link="12">
+    <span class="print-photo"><span class="print-crop shield"><span class="ph">АБ</span>
+      <img src="/img/12/0.jpg?v=abc&w=560&sq=1" alt=""><img class="second" src="/img/12/1.jpg?v=abc&w=560&sq=1" alt=""></span>
+      <span class="tag tag-video">видео</span></span>
+    <span class="print-name"><span>Анна Б.</span></span>
+    <span class="print-line">Модель, Худжанд</span>
+    <span class="print-line">рост 161 см</span>
+    <span class="print-price">Оплата или бартер</span>
+    <span class="print-badges"><span class="badge badge-top">ТОП</span><span class="badge">Проверено</span></span>
+  </a>
+  <button class="mark" type="button" data-fav="12"></button>
+</article></div>''';
+
+const _profile = '''
+<a class="crumb" href="/catalog?kind=model">Модели</a>
+<article class="wrap profile">
+  <div class="reel">
+    <button class="g-slide"><img src="/img/12/0.jpg?w=1000" data-full="/img/12/0.jpg?w=1200"></button>
+    <div class="g-slide"><video poster="/img/12/1.jpg?w=1000" src="/vid/12/1.mp4"></video></div>
+  </div>
+  <header class="who"><h1>Анна Б.</h1><p class="who-sub">Модель, Худжанд</p>
+    <p class="who-badges"><span class="badge">Проверено</span></p></header>
+  <dl class="spec">
+    <div><dt>Возраст</dt><dd>18 лет</dd></div>
+    <div><dt>Параметры</dt><dd>Рост 161, размер одежды S-M обувь 37</dd></div>
+    <div><dt>Условия</dt><dd>Оплата или бартер</dd></div>
+  </dl>
+  <aside class="slip contact">
+    <a class="btn btn-red btn-lg" href="/chat/new/12" data-go="/chat/new/12" data-pay="/chat/new/12/pay"
+       data-pay-title="Разговор с автором" data-pay-done="Теперь напишите автору." data-pay-sum="2">Связаться с автором</a>
+    <p class="slip-note">Разговор с автором — 2 сомони.</p>
+    <p class="slip-report"><a href="tg://resolve?domain=namotj_bot&amp;start=report_12">Пожаловаться</a></p>
+  </aside>
+</article>
+<section class="wrap bio">
+  <div class="bio-col"><p class="bio-text">Снимаюсь для каталогов.</p></div>
+  <div class="bio-col"><ul class="trust"><li><div><b>Анкету проверил модератор</b><span>Фото показывают работы автора</span></div></li></ul></div>
+  <div class="bio-col"><div><h2 class="facts-h">Подписчики по площадкам</h2>
+    <ul class="nums-list"><li><span>Instagram</span><b>12 тыс.</b></li></ul></div>
+    <p class="note-line">Анкету посмотрели 31 раз.</p></div>
+</section>
+<section class="wrap section"><div class="section-head"><h2>Похожие авторы</h2></div>
+  <div class="board board-4">$_card</div></section>''';
+
+void main() {
+  test('карточка каталога', () {
+    final c = Parse.cards(Parse.doc(_card)).single;
+    expect(c.id, '12');
+    expect(c.name, 'Анна Б.');
+    expect(c.kindWord, 'Модель');
+    expect(c.city, 'Худжанд');
+    expect(c.summary, 'Рост 161 см. Оплата или бартер');
+    expect(c.isTop, isTrue);
+    expect(c.isVerified, isTrue);
+    expect(c.hasVideo, isTrue);
+    expect(c.tallPhoto, '/img/12/0.jpg?v=abc&w=1000');
+  });
+
+  test('анкета модели: цифры, оплата разговора, похожие', () {
+    final p = Parse.profile('12', Parse.doc(_profile));
+    expect(p.name, 'Анна Б.');
+    expect(p.isVerified, isTrue);
+    expect(p.media.length, 2);
+    expect(p.media[1].isVideo, isTrue);
+    expect(p.keyStats.map((s) => '${s.label}=${s.value}'), ['Возраст=18', 'Рост=161', 'Одежда=S–M', 'Обувь=37']);
+    expect(p.otherSpec, isEmpty);
+    expect(p.about, 'Снимаюсь для каталогов.');
+    expect(p.trust.single.title, 'Анкету проверил модератор');
+    expect(p.facts.single.rows.single.value, '12 тыс.');
+    expect(p.note, 'Анкету посмотрели 31 раз.');
+    expect(p.similar.single.id, '12');
+    final c = p.contact!;
+    expect(c.payUrl, '/chat/new/12/pay');
+    expect(c.href, '/chat/new/12');
+    expect(c.amount, 2);
+    expect(p.reportUrl, startsWith('tg://'));
+  });
+
+  test('заявки брендов', () {
+    final r = Parse.requests(
+      Parse.doc('''
+<article class="call"><header class="call-top"><span class="firm-logo"><span>ТК</span><img src="/blogo/x.jpg"></span>
+  <div><h2><a href="/b/325">Тест компания</a></h2><p class="call-what">1 отзыв</p></div></header>
+  <p class="call-badges"><span class="badge">Проверенный бренд</span></p>
+  <p class="call-who">Модели, девушки</p><p class="call-task">Съёмка платьев</p>
+  <div class="call-foot"><dl><div><dt>Город</dt><dd>Душанбе</dd></div></dl><a class="btn" href="/b/325/reply">Откликнуться</a></div>
+</article>'''),
+    ).single;
+    expect(r.id, '325');
+    expect(r.brand, 'Тест компания');
+    expect(r.logo, '/blogo/x.jpg');
+    expect(r.task, 'Съёмка платьев');
+    expect(r.facts.single.value, 'Душанбе');
+    expect(r.replyUrl, '/b/325/reply');
+    expect(r.badges, ['Проверенный бренд']);
+  });
+
+  test('список чатов', () {
+    final rows = Parse.chatRows(
+      Parse.doc('''
+<ul class="list chat-list"><li class="is-new"><a class="chat-row" href="/me/chats/7">
+  <span class="face is-sm">З<img src="/img/5/0.jpg?w=200"></span>
+  <span class="chat-row-text"><span class="chat-row-name"><b>Зулхича</b> <small>автор</small></span>
+  <span class="chat-row-last">Вы: Здравствуйте!</span><span class="chat-row-typing">печатает…</span></span>
+  <span class="chat-row-side"><time>14:05</time><b class="chat-count"><span class="sr">Новых сообщений:</span> 2</b></span>
+</a></li></ul>'''),
+    );
+    final r = rows.single;
+    expect(r.id, 7);
+    expect(r.name, 'Зулхича');
+    expect(r.role, 'автор');
+    expect(r.last, 'Вы: Здравствуйте!');
+    expect(r.when, '14:05');
+    expect(r.unread, 2);
+  });
+
+  test('кабинет автора: статус, цифры, ТОП с полем sub', () {
+    final me = Parse.me(
+      Uri.parse('https://namo.tj/me/creator'),
+      Parse.doc('''
+<header class="dash-head"><div class="dash-head-who"><span class="face">ДИ<img src="/img/9/0.jpg?w=200"></span>
+  <div><h1>Диловар</h1><p><span class="st st-published">Анкета опубликована</span></p></div></div>
+  <a class="btn" href="/p/9">Открыть анкету</a></header>
+<div class="todo todo-top"><div><b>Поднимите анкету в ТОП</b><small>30 сомони за 7 дней.</small></div>
+  <form method="post" action="/me/creator/top" data-pay="/me/creator/top" data-pay-next="/me/creator" data-pay-title="ТОП анкеты" data-pay-sum="30">
+  <input type="hidden" name="sub" value="9"><button class="btn" type="submit">Поднять в ТОП за 30 сомони</button></form></div>
+<dl class="kpis"><div class="kpi"><dt><span>Просмотры за 7 дней</span></dt><dd><b>128</b></dd></div></dl>
+<section class="block"><h2>Что добавить в анкету</h2><ul class="list"><li><a class="list-link" href="/me/creator/profile"><span>Добавьте ещё два фото<small>Брендам проще выбрать</small></span></a></li></ul></section>
+'''),
+    );
+    expect(me.role, 'creator');
+    expect(me.name, 'Диловар');
+    expect(me.statusCode, 'published');
+    expect(me.profileUrl, '/p/9');
+    expect(me.kpis.single.value, '128');
+    expect(me.tips.single.title, 'Добавьте ещё два фото');
+    expect(me.tips.single.hint, 'Брендам проще выбрать');
+    expect(me.payTop!.amount, 30);
+    expect(me.payTop!.form, {'sub': '9'});
+  });
+
+  test('фильтр каталога → адрес', () {
+    const f = CatalogFilter(kind: 'model', city: 'Худжанд', fmt: 'barter', hMin: '165', verified: true);
+    expect(f.toQuery(), {'kind': 'model', 'city': 'Худжанд', 'fmt': 'barter', 'h_min': '165', 'verified': '1'});
+    expect(f.extraCount, 2);
+  });
+}

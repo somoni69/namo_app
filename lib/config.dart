@@ -23,12 +23,6 @@ abstract final class AppConfig {
         'www.tntboard.net',
       };
 
-  /// Платные функции сайта (ТОП, оплата объявлений, платные контакты) в приложении
-  /// скрыты: App Store (3.1.1) и Google Play требуют продавать цифровые услуги
-  /// только через их биллинг и запрещают ссылки на оплату в другом месте.
-  /// В боте и в обычном браузере оплата работает как раньше.
-  static const bool hidePaidFeatures = true;
-
   /// Платёжный шлюз сайта.
   static bool isPaymentHost(String host) =>
       host == 'smartpay.tj' || host.endsWith('.smartpay.tj');

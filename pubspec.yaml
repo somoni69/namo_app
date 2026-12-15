@@ -1,5 +1,5 @@
 name: namo_app
-description: "NAMO — мобильное приложение (WebView-обёртка над namo.tj)."
+description: "NAMO — мобильное приложение для namo.tj."
 publish_to: 'none'
 
 version: 1.0.0+1
@@ -12,7 +12,6 @@ dependencies:
     sdk: flutter
   material_ui: ^1.1.0
   # 6.2.0-beta.3: нужна для AGP 9 (в 6.1.5 Android-сборка падает). Вернуться на стабильную, когда выйдет 6.2.0.
-  flutter_inappwebview: 6.2.0-beta.3
   url_launcher: ^6.3.2
   share_plus: ^13.3.1
   connectivity_plus: ^7.3.2
@@ -21,6 +20,10 @@ dependencies:
   app_links: ^7.2.2
   firebase_core: ^5.2.0
   firebase_messaging: ^17.1.0
+  html: ^0.15.8
+  shared_preferences: ^2.5.6
+  video_player: ^2.14.1
+  image_picker: ^1.2.4
 
 dev_dependencies:
   flutter_test:

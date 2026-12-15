@@ -22,11 +22,10 @@ void main() {
       expect(PushService.resolveNotificationUrl({}), isNull);
     });
 
-    test('отбрасывает заблокированные платёжные пути', () {
-      expect(PushService.resolveNotificationUrl({'url': '/pay/abc123'}), isNull);
+    test('платёжные пути открываются, как на сайте', () {
       expect(
-        PushService.resolveNotificationUrl({'url': 'https://namo.tj/pay/top'}),
-        isNull,
+        PushService.resolveNotificationUrl({'url': '/pay/abc123'}),
+        Uri.parse('https://namo.tj/pay/abc123'),
       );
     });
   });
