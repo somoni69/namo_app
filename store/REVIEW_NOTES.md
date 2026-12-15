@@ -5,41 +5,61 @@ Part B is internal: risks and the exact site changes needed before submission. S
 
 ---
 
-## Part A. Notes for the reviewer (paste, after the site changes in B1 are deployed)
+## Part A. Notes for the reviewer (native app, December 2026, payments via SmartPay as is)
+
+Paste into App Store Connect -> App Review Information. Fill the three `<...>` fields before sending.
+
+Sign-In Information: tick "Sign-in required". Apple's form has only username/password fields,
+and our reviewer login is a single code, so put `review` in User name, the brand code
+`Be7TCVwXVHBCgRbI` in Password, and explain in Notes (below).
+
+Contact Information: first/last name, phone, email of the person who answers Apple (<fill>).
+
+Notes:
 
 ```
-NAMO is a moderated board that connects brands in Tajikistan with content creators
-(bloggers, models, SMM specialists, hosts, photographers, makeup artists). The service is
-in Russian. Browsing the catalog, profiles, brand requests, collections and the blog does
-not require an account.
+NAMO is a moderated marketplace in Tajikistan that connects brands with content creators
+(bloggers, models, SMM specialists, hosts, photographers, makeup artists). The app is fully
+native (Flutter), in Russian. Browsing the feed, search, creator profiles and brand requests
+does not require an account.
 
-Sign-in: NAMO accounts are Telegram accounts. On the web, users sign in by sending a one-time
-code to our Telegram bot (@namotj_bot); there is no password. Because reviewers may not have
-Telegram, we provide a reviewer sign-in:
+HOW TO SIGN IN (no phone number or Telegram needed)
+  1. Open the "Профиль" tab and tap "Войти".
+  2. At the bottom of the sign-in screen tap "Вход для проверки".
+  3. Enter the code from the Password field: Be7TCVwXVHBCgRbI (demo brand account).
+     To see the creator side, sign out and use the code SUP0oR7UmaX2FECQ (demo creator account).
+The demo accounts are isolated: messages and requests sent from them do not reach real users.
 
-  1. Open the app, tap "Войти" (top right) or open the "Кабинет" tab.
-  2. Tap "Вход для проверки" under the Telegram button.
-  3. Enter the access code: <REVIEW_CODE>
-  You are signed in as a demo brand account "Demo Brand". To see the creator dashboard,
-  use access code <REVIEW_CODE_CREATOR>.
+WHAT TO TRY
+- "Лента": swipe creator cards, open a profile, save to favorites, "Пожаловаться на анкету".
+- "Поиск": filters by category, city, price, verified stats.
+- "Заявки": brand requests; creators reply to them.
+- "Чат": conversations between brands and creators.
+- "Профиль": own profile/request, notifications, settings, support, rules, privacy policy.
 
-The demo accounts are isolated: requests and messages sent from them never reach real users.
+ACCOUNT DELETION
+"Профиль" -> "Поддержка" -> "Удаление аккаунта". Also at https://namo.tj/delete-account.
+The request is processed within <N> days.
 
-Where to find things:
-- Catalog: main tab "Каталог"; open any profile; "В избранное", "Сравнить", "Пожаловаться на анкету".
-- Brand dashboard (/me/brand): requests, replies, favorites, company details.
-- Creator dashboard (/me/creator): profile, stats, media kit PDF, Instagram connection (optional).
-- Account deletion: Кабинет -> "Настройки" -> section "Удаление аккаунта" -> "Запросить удаление".
-  The request is processed within <N> days; the user is notified in Telegram.
-- Safety: every profile and request is pre-moderated; users can report a profile
-  ("Пожаловаться на анкету") and report/block a brand in chat. Rules: https://namo.tj/rules
+USER-GENERATED CONTENT SAFETY
+Every profile and brand request is pre-moderated before it is published. Users can report a
+profile ("Пожаловаться на анкету") and report or close a chat; moderators review reports.
+Rules: https://namo.tj/rules   Support: https://namo.tj/support
 
-Native features of the app: deep links (namo.tj links open in the app), native share sheet,
-file downloads (media kit PDF) with the user's session, Telegram hand-off for login and chat
-with automatic return, pull-to-refresh, offline screen, back navigation.
-<add push notifications / native tab bar here if implemented, see B2>
+PAYMENTS
+Two optional services are paid through SmartPay, a licensed payment processor in Tajikistan
+(local bank cards and e-wallets in TJS); the payment page opens in Safari over the app:
+  1. "Разговор": a brand pays 2 TJS to send the first message to a creator in order to
+     arrange a paid photo/video shoot or advertising work. The work itself is agreed and
+     paid between the brand and the creator outside the app; NAMO takes no commission.
+  2. "Поднять в ТОП": a creator pays to show their profile at the top of the catalog for 7 days.
+The demo accounts can open these screens; please do not complete a payment.
 
-The app contains no in-app purchases and no paid features.
+NATIVE FEATURES
+Native screens and navigation (not a web view), push notifications (APNs via Firebase),
+native photo picker and camera for profile photos, universal links for namo.tj, share sheet,
+pull-to-refresh, offline handling.
+
 Contact: Webrand, https://webrand.tj, <email>, <phone>.
 ```
 
