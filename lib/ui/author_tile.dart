@@ -39,7 +39,7 @@ class AuthorTile extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    NetImage(card.photo, placeholder: initials(card.name)),
+                    NetImage(card.gridPhoto, placeholder: initials(card.name)),
                     if (card.isTop)
                       const Positioned(
                         left: 8,

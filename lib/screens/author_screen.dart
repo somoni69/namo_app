@@ -11,6 +11,7 @@ import '../nav.dart';
 import '../pay/pay_flow.dart';
 import '../ui/author_tile.dart';
 import '../ui/kit.dart';
+import 'login_screen.dart';
 
 /// Анкета автора: фото сверху, параметры, портфолио, что проверено, похожие
 /// и «Связаться» внизу (с оплатой разговора, как на сайте).
@@ -30,11 +31,26 @@ class _AuthorScreenState extends State<AuthorScreen> {
   AuthorProfile? _p;
   String? _error;
   int _photo = 0;
+  final _scroll = ScrollController();
+
+  /// Прокрутили ниже фото: под кнопками появляется белая полоса с именем.
+  final _solid = ValueNotifier(false);
 
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(() {
+      final mq = MediaQuery.of(context);
+      _solid.value = _scroll.offset > mq.size.height * .44 - mq.padding.top - 64;
+    });
     _load();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _solid.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -69,98 +85,136 @@ class _AuthorScreenState extends State<AuthorScreen> {
   Widget build(BuildContext context) {
     final p = _p;
     final top = MediaQuery.of(context).padding.top;
-    final heroH = MediaQuery.of(context).size.height * .56;
+    final heroH = MediaQuery.of(context).size.height * .44;
     final media = p?.media ?? [if (widget.preview != null) MediaItem(image: widget.preview!.tallPhoto)];
     final id = p?.id ?? widget.id;
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: Ui.darkBars.copyWith(
-        systemNavigationBarColor: Brand.studio,
-        systemNavigationBarIconBrightness: Brightness.dark,
+    return ValueListenableBuilder<bool>(
+      valueListenable: _solid,
+      builder: (context, solid, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: (solid ? Ui.lightBars : Ui.darkBars).copyWith(
+          systemNavigationBarColor: Brand.studio,
+          systemNavigationBarIconBrightness: Brightness.dark,
+        ),
+        child: child!,
       ),
       child: Scaffold(
         backgroundColor: Brand.studio,
         body: Stack(
           children: [
             CustomScrollView(
+              controller: _scroll,
               slivers: [
+                // Фото и карточка в одном блоке: карточка со скруглением заходит на фото, как в макете
+                // (отдельными блоками скролл рисует фото поверх карточки).
                 SliverToBoxAdapter(
-                  child: SizedBox(
-                    height: heroH,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        ColoredBox(
-                          color: Brand.ink,
-                          child: media.isEmpty
-                              ? const SizedBox()
-                              : PageView.builder(
-                                  itemCount: media.length,
-                                  onPageChanged: (i) => setState(() => _photo = i),
-                                  itemBuilder: (context, i) {
-                                    final m = media[i];
-                                    final img = NetImage(
-                                      m.image,
-                                      placeholder: initials(p?.name ?? ''),
-                                      alignment: const Alignment(0, -.3),
-                                    );
-                                    return GestureDetector(
-                                      onTap: () => _openMedia(i),
-                                      child: Stack(
-                                        fit: StackFit.expand,
-                                        children: [
-                                          i == 0 ? Hero(tag: 'author-$id', child: img) : img,
-                                          if (m.isVideo)
-                                            const Center(
-                                              child: Icon(
-                                                Icons.play_circle_fill_rounded,
-                                                color: Colors.white,
-                                                size: 64,
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    );
-                                  },
-                                ),
-                        ),
-                        if (media.length > 1)
-                          Positioned(
-                            right: 16,
-                            bottom: 40,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: const Color(0x99000000),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                '${_photo + 1} из ${media.length}',
-                                style: BrandText.body(size: 13, weight: 600, color: Colors.white),
-                              ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        height: heroH,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ColoredBox(
+                              color: Brand.ink,
+                              child: media.isEmpty
+                                  ? const SizedBox()
+                                  : PageView.builder(
+                                      itemCount: media.length,
+                                      onPageChanged: (i) => setState(() => _photo = i),
+                                      itemBuilder: (context, i) {
+                                        final m = media[i];
+                                        final img = NetImage(
+                                          m.image,
+                                          placeholder: initials(p?.name ?? ''),
+                                          alignment: const Alignment(0, -.3),
+                                        );
+                                        return GestureDetector(
+                                          onTap: () => _openMedia(i),
+                                          child: Stack(
+                                            fit: StackFit.expand,
+                                            children: [
+                                              i == 0 ? Hero(tag: 'author-$id', child: img) : img,
+                                              if (m.isVideo)
+                                                const Center(
+                                                  child: Icon(
+                                                    Icons.play_circle_fill_rounded,
+                                                    color: Colors.white,
+                                                    size: 64,
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        );
+                                      },
+                                    ),
                             ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                SliverToBoxAdapter(
-                  child: Transform.translate(
-                    offset: const Offset(0, -24),
-                    child: Container(
-                      decoration: const BoxDecoration(
-                        color: Brand.studio,
-                        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                            if (media.length > 1)
+                              Positioned(
+                                right: 16,
+                                bottom: 40,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0x99000000),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Text(
+                                    '${_photo + 1} из ${media.length}',
+                                    style: BrandText.body(size: 13, weight: 600, color: Colors.white),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                      padding: const EdgeInsets.fromLTRB(Ui.pad, 26, Ui.pad, 0),
-                      child: p == null
-                          ? _Placeholder(preview: widget.preview, error: _error, onRetry: _load)
-                          : _Body(p: p, onMedia: _openMedia),
-                    ),
+                      Transform.translate(
+                        offset: const Offset(0, -24),
+                        child: Container(
+                          decoration: const BoxDecoration(
+                            color: Brand.studio,
+                            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                          ),
+                          padding: const EdgeInsets.fromLTRB(Ui.pad, 26, Ui.pad, 0),
+                          child: p == null
+                              ? _Placeholder(preview: widget.preview, error: _error, onRetry: _load)
+                              : _Body(p: p, onMedia: _openMedia),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SliverToBoxAdapter(child: SizedBox(height: 110)),
               ],
+            ),
+            ValueListenableBuilder<bool>(
+              valueListenable: _solid,
+              builder: (context, solid, _) => IgnorePointer(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  height: top + 64,
+                  decoration: BoxDecoration(
+                    color: solid ? Brand.studio : Colors.transparent,
+                    border: Border(bottom: BorderSide(color: solid ? Brand.line : Colors.transparent)),
+                  ),
+                  alignment: Alignment.bottomCenter,
+                  padding: const EdgeInsets.only(bottom: 18),
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 180),
+                    opacity: solid ? 1 : 0,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 80),
+                      child: Text(
+                        p?.name ?? widget.preview?.name ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: BrandText.display(size: 17, weight: 800),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
             Positioned(
               left: 16,
@@ -233,15 +287,20 @@ class _Body extends StatelessWidget {
   Widget build(BuildContext context) {
     final terms = p.specValue('Условия') ?? '';
     // Короткие значения — цифрами в ряд (возраст, рост, аудитория…), длинные — строками.
+    // Как в макете: у модели в ряд — возраст, рост, одежда, обувь; у остальных — до 4 коротких параметров.
     final cells = <SpecItem>[...p.keyStats];
     final rows = <SpecItem>[];
     for (final s in p.otherSpec) {
-      (s.value.length <= 18 ? cells : rows).add(s);
+      (p.keyStats.isEmpty && s.value.length <= 14 && cells.length < 4 ? cells : rows).add(s);
     }
     if (cells.length < 4 && terms.isNotEmpty && terms.length <= 18 && p.keyStats.isEmpty) {
       cells.add(SpecItem('Условия', terms));
     }
     final isBlogger = p.sub.toLowerCase().startsWith('блогер');
+    final termsInCells = cells.any((c) => c.label == 'Условия');
+    // Сайт прячет статистику и цены от гостей: «Цены и статистика видны после входа».
+    final note = p.contact?.note ?? '';
+    final locked = note.contains('после входа') && !Session.instance.loggedIn;
     final photos = [
       for (var i = 0; i < p.media.length; i++)
         if (!p.media[i].isVideo) i,
@@ -281,7 +340,7 @@ class _Body extends StatelessWidget {
               children: [
                 for (final c in cells)
                   FractionallySizedBox(
-                    widthFactor: cells.length >= 4 ? .25 : 1 / cells.length.clamp(1, 4),
+                    widthFactor: cells.length >= 4 ? .25 : (cells.length == 3 ? 1 / 3 : .5),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -316,6 +375,10 @@ class _Body extends StatelessWidget {
           _divider,
         ],
         if (p.about.isNotEmpty) ...[const SectionTitle('О себе'), Text(p.about, style: BrandText.body(size: 16))],
+        if (locked) ...[
+          const SizedBox(height: 20),
+          _LockCard(title: note.contains('Цены') ? 'Охваты и цены' : 'Охваты и статистика'),
+        ],
         if (photos.length > 1) ...[
           SectionTitle(isBlogger ? 'Работы' : 'Портфолио'),
           _Portfolio(p: p, indexes: photos, onTap: onMedia),
@@ -351,7 +414,7 @@ class _Body extends StatelessWidget {
           else if (f.text.isNotEmpty)
             Text(f.text, style: BrandText.body(size: 15)),
         ],
-        if (terms.isNotEmpty) ...[
+        if (terms.isNotEmpty && !termsInCells) ...[
           const SectionTitle('Условия'),
           Text(_termsText(terms), style: BrandText.body(size: 16)),
         ],
@@ -665,6 +728,38 @@ class _VideoState extends State<_Video> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// «Охваты и цены — видны брендам после входа» (карточка из макета блогера).
+class _LockCard extends StatelessWidget {
+  const _LockCard({required this.title});
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+      decoration: BoxDecoration(color: Brand.sheet, borderRadius: BorderRadius.circular(Ui.radius)),
+      child: Row(
+        children: [
+          const Icon(Icons.lock_outline_rounded, color: Brand.ink, size: 22),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: BrandText.display(size: 16, weight: 800)),
+                const SizedBox(height: 2),
+                Text('Видны брендам после входа', style: BrandText.body(size: 14, color: Brand.ink3)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Btn('Войти', kind: BtnKind.outline, expand: false, height: 42, onPressed: () => LoginScreen.show(context)),
+        ],
       ),
     );
   }

@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -59,6 +60,30 @@ class NetImage extends StatelessWidget {
     );
     if (src.isEmpty) return fallback;
     final url = SiteHttp.instance.resolve(src).toString();
+    final private = cookie != null && cookie!.isNotEmpty;
+    if (!private) {
+      // Публичные фото сайта: кэш на диске (сервер разрешает 7 дней) и декодирование
+      // под размер на экране — не тянем и не распаковываем 1000 px ради карточки.
+      return LayoutBuilder(
+        builder: (context, c) {
+          final dpr = MediaQuery.devicePixelRatioOf(context);
+          final w = c.maxWidth.isFinite ? (c.maxWidth * dpr).round() : null;
+          return CachedNetworkImage(
+            imageUrl: url,
+            httpHeaders: {'User-Agent': SiteHttp.instance.userAgent},
+            fit: fit,
+            alignment: alignment,
+            memCacheWidth: w,
+            fadeInDuration: const Duration(milliseconds: 120),
+            fadeOutDuration: Duration.zero,
+            useOldImageOnUrlChange: true,
+            placeholder: (_, _) => fallback,
+            errorWidget: (_, _, _) => fallback,
+          );
+        },
+      );
+    }
+    // Фото из чата доступны только вошедшему: на диск их не кладём.
     return Image.network(
       url,
       fit: fit,
@@ -118,7 +143,7 @@ class Btn extends StatelessWidget {
       foregroundColor: WidgetStatePropertyAll(fg),
       overlayColor: WidgetStatePropertyAll(fg.withValues(alpha: .08)),
       minimumSize: WidgetStatePropertyAll(Size(expand ? double.infinity : 0, height)),
-      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 18)),
+      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
       shape: WidgetStatePropertyAll(
         RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(Ui.radius),

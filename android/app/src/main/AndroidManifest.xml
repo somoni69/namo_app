@@ -12,7 +12,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:taskAffinity=""
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
@@ -41,6 +41,14 @@
                 <data android:scheme="https"/>
                 <data android:host="namo.tj"/>
                 <data android:host="www.namo.tj"/>
+            </intent-filter>
+            <!-- namo://app/<путь>: возврат в приложение из браузера (после оплаты SmartPay).
+                 singleTask: приложение выходит наверх и закрывает вкладку браузера над собой. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="namo" android:host="app"/>
             </intent-filter>
         </activity>
 

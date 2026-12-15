@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -208,6 +209,8 @@ class _FeedPager extends StatefulWidget {
 }
 
 class _FeedPagerState extends State<_FeedPager> {
+  bool _warmed = false;
+
   @override
   void initState() {
     super.initState();
@@ -218,10 +221,15 @@ class _FeedPagerState extends State<_FeedPager> {
     final items = widget.feed.items;
     for (final j in [i + 1, i + 2]) {
       if (j < items.length) {
+        // Следующие фото — заранее и в том же размере, что покажет NetImage: листать без ожидания.
+        final mq = MediaQuery.of(context);
         precacheImage(
-          NetworkImage(
-            SiteHttp.instance.resolve(items[j].tallPhoto).toString(),
-            headers: {'User-Agent': SiteHttp.instance.userAgent},
+          ResizeImage(
+            CachedNetworkImageProvider(
+              SiteHttp.instance.resolve(items[j].tallPhoto).toString(),
+              headers: {'User-Agent': SiteHttp.instance.userAgent},
+            ),
+            width: (mq.size.width * mq.devicePixelRatio).round(),
           ),
           context,
         );
@@ -235,6 +243,12 @@ class _FeedPagerState extends State<_FeedPager> {
       listenable: widget.feed,
       builder: (context, _) {
         final f = widget.feed;
+        if (f.items.isNotEmpty && !_warmed) {
+          _warmed = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _precache(-1); // первые два фото — сразу после списка
+          });
+        }
         if (f.items.isEmpty) {
           if (f.error != null) {
             return Theme(
@@ -352,7 +366,7 @@ class _FeedCard extends StatelessWidget {
                 const SizedBox(height: 18),
                 Row(
                   children: [
-                    Expanded(flex: 5, child: Btn('Связаться', onPressed: () => _contact(context), height: 54)),
+                    Expanded(flex: 4, child: Btn('Связаться', onPressed: () => _contact(context), height: 54)),
                     const SizedBox(width: 10),
                     Expanded(
                       flex: 3,

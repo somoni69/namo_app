@@ -37,15 +37,25 @@ class AuthorCard {
   String get kindWord => line.split(',').first.trim();
   String get city => line.contains(',') ? line.split(',').skip(1).join(',').trim() : '';
 
+  /// Квадрат 480 px для сетки: карточка на телефоне ~170 dp, 560 px — лишние 25% трафика.
+  String get gridPhoto => _withWidth(photo, 480, square: true);
+
   /// Обложка без квадратной обрезки, крупнее — для ленты на весь экран.
-  String get tallPhoto {
-    if (photo.isEmpty) return photo;
-    final u = Uri.parse(photo);
-    final q = Map<String, String>.from(u.queryParameters)
-      ..remove('sq')
-      ..['w'] = '1000';
+  String get tallPhoto => _withWidth(photo, 1000);
+
+  /// Размер фото на сайте: 200, 480, 560, 1000 или 1200 (site/app.py WIDTHS).
+  static String _withWidth(String src, int w, {bool square = false}) {
+    if (src.isEmpty) return src;
+    final u = Uri.parse(src);
+    final q = Map<String, String>.from(u.queryParameters)..['w'] = '$w';
+    if (square) {
+      q['sq'] = '1';
+    } else {
+      q.remove('sq');
+    }
     return u.replace(queryParameters: q).toString();
   }
+
 
   /// «18 лет, рост 161. Оплата или бартер».
   String get summary {

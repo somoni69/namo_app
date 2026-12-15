@@ -359,6 +359,9 @@ class Session extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     favs.addAll(prefs.getStringList('favs') ?? const []);
     await refresh();
+    // Каждый запуск: токен уведомлений — к текущему входу на сайте (вход мог смениться,
+    // Firebase мог выдать новый токен, пока приложение было закрыто).
+    unawaited(PushService.instance.syncWithSession());
     _poll ??= Timer.periodic(const Duration(seconds: 45), (_) => refreshUnread());
   }
 

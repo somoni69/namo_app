@@ -31,6 +31,21 @@ abstract final class External {
     }
   }
 
+  /// Вернуть приложение на экран поверх браузера (после оплаты SmartPay).
+  /// iOS: закрываем SFSafariViewController. Android: открываем свою ссылку namo://app/ —
+  /// приложение (singleTask) выходит наверх и закрывает вкладку браузера над собой.
+  static Future<void> returnToApp() async {
+    try {
+      if (Platform.isIOS) {
+        await closeInAppWebView();
+      } else {
+        await launchUrl(Uri.parse('namo://app/'), mode: LaunchMode.externalNonBrowserApplication);
+      }
+    } catch (_) {
+      // не дали — человек вернётся сам, приложение продолжит с того же места
+    }
+  }
+
   static Future<bool> _launch(Uri uri) async {
     try {
       return await launchUrl(uri, mode: LaunchMode.externalApplication);

@@ -41,6 +41,7 @@ Future<void> main() async {
   // Firebase Cloud Messaging (push-уведомления). Возвращает ссылку, если
   // приложение открыли нажатием на уведомление.
   final pushInitial = await PushService.instance.init(userAgent: uaSuffix);
+  unawaited(PushService.instance.syncWithSession()); // токен — к текущему входу, при каждом запуске
   final initial = await initialF;
 
   // Приложение открыли по ссылке namo.tj/… или по нажатию на push.
@@ -60,7 +61,12 @@ Future<void> main() async {
       return;
     }
     skipInitial = false;
-    if (LinkPolicy.isInternal(u)) incomingController.add(_toSite(u));
+    if (LinkPolicy.isInternal(u)) {
+      incomingController.add(_toSite(u));
+    } else if (u.scheme == 'namo' && u.path.length > 1) {
+      // namo://app/me/chats/12 → страница приложения; namo://app/ — просто вернуться.
+      incomingController.add(AppConfig.baseUri.replace(path: u.path, query: u.hasQuery ? u.query : null));
+    }
   });
   PushService.instance.onNotificationTap.listen(incomingController.add);
 

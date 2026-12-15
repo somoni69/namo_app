@@ -133,7 +133,7 @@ class _SitePageScreenState extends State<SitePageScreen> {
         toast(context, 'Сайт не принял действие. Обновите страницу и попробуйте ещё раз.');
         return;
       }
-      await _show(res, requested: res.url);
+      await _show(res, requested: action); // сравниваем с адресом формы: ушли на чат или анкету — нативный экран
     } on SiteException catch (e) {
       if (mounted) toast(context, e.message);
     } finally {

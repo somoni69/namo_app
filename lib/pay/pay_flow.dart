@@ -260,6 +260,9 @@ class _PayWaitState extends State<_PayWait> with WidgetsBindingObserver {
       if (!mounted || _done) return;
       if (st == 'paid' || st == 'closed' || st == 'notfound') {
         _done = true;
+        // Оплата прошла: сами закрываем браузер, дальше всё в приложении (чат, анкета).
+        await External.returnToApp();
+        if (!mounted) return;
         Navigator.of(context).pop(st);
       } else if (asked) {
         setState(() => _line = 'Пока не видим оплату. Если вы уже оплатили, подождите минуту: мы проверяем сами.');
