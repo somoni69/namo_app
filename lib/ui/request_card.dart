@@ -15,42 +15,36 @@ class RequestCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final city = r.facts.where((f) => f.label == 'Город').map((f) => f.value).join();
     final rest = r.facts.where((f) => f.label != 'Город').toList();
+    // Как в макете: задача крупно и жирно, рядом метка; ниже — бренд и кого ищут серым.
+    final badge = r.badges.isNotEmpty ? r.badges.first : '';
+    final sub = [r.brand, if (r.who.isNotEmpty) 'ищут ${r.who.toLowerCase()}'].where((s) => s.isNotEmpty).join(' · ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: SizedBox(width: 40, height: 40, child: NetImage(r.logo ?? '', placeholder: r.initials)),
-            ),
-            const SizedBox(width: 12),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    r.brand,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: BrandText.display(size: 18, weight: 800),
-                  ),
-                  if (r.meta.isNotEmpty || r.badges.isNotEmpty)
-                    Text(
-                      [...r.badges, r.meta].where((s) => s.isNotEmpty).join(' · '),
-                      style: BrandText.body(size: 13, color: Ui.green, weight: 600),
-                    ),
-                ],
+              child: Text(
+                r.task.isEmpty ? r.brand : r.task,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: BrandText.display(size: 18, weight: 800),
               ),
             ),
+            if (badge.isNotEmpty) ...[
+              const SizedBox(width: 10),
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: badge.toLowerCase().startsWith('провер') ? Tag(badge) : Tag(badge, color: Brand.red, bg: Ui.redSoft),
+              ),
+            ],
           ],
         ),
-        const SizedBox(height: 10),
-        Text(r.task, style: BrandText.body(size: 16, color: Brand.ink)),
-        if (r.who.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Text('Ищут: ${r.who.toLowerCase()}', style: BrandText.body(size: 14.5, color: Brand.ink3)),
-        ],
+        const SizedBox(height: 6),
+        Text(sub, style: BrandText.body(size: 15.5, color: Brand.ink2)),
+        if (r.meta.isNotEmpty)
+          Text(r.meta, style: BrandText.body(size: 14, color: Brand.ink3)),
         const SizedBox(height: 10),
         Row(
           children: [

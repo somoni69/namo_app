@@ -6,7 +6,9 @@ import '../config.dart';
 import '../nav.dart';
 import '../pay/pay_flow.dart';
 import '../ui/kit.dart';
+import '../push/push_service.dart';
 import 'login_screen.dart';
+import '../ui/dialogs.dart';
 
 /// Профиль: кабинет автора или бренда. Гостю — вход и «Создать анкету».
 class ProfileScreen extends StatefulWidget {
@@ -23,19 +25,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _logout() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Brand.studio,
-        title: const Text('Выйти из аккаунта?'),
-        content: const Text('Чтобы вернуться, понадобятся номер и пароль или вход через Telegram.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Выйти')),
-        ],
-      ),
+    final ok = await confirmDialog(
+      context,
+      icon: Icons.logout_rounded,
+      title: 'Выйти из аккаунта?',
+      text: 'Чтобы вернуться, понадобятся номер и пароль или вход через Telegram.',
+      ok: 'Выйти',
+      danger: true,
     );
-    if (ok == true) await NamoApi.logout();
+    if (ok) await NamoApi.logout();
   }
 
   @override
@@ -236,7 +234,8 @@ class _Cabinet extends StatelessWidget {
               ],
             ),
           ],
-          const SizedBox(height: 14),
+          const SizedBox(height: 18),
+          const Divider(height: 1, thickness: 1, color: Brand.line),
           if (me.isCreator) ...[
             _Item(
               icon: Icons.person_outline_rounded,
@@ -282,14 +281,10 @@ class _Cabinet extends StatelessWidget {
               onTap: () => onOpen('/me/brand/company', 'Компания'),
             ),
           ],
-          _Item(icon: Icons.bookmark_border_rounded, title: 'Сохранённые', onTap: () => onOpen('/favorites', 'Сохранённые')),
-          _Item(icon: Icons.emoji_events_outlined, title: 'Лучшие авторы', onTap: () => onOpen('/top', 'Лучшие авторы')),
-          _Item(icon: Icons.storefront_outlined, title: 'Бренды', onTap: () => onOpen('/companies', 'Бренды')),
-          _Item(icon: Icons.collections_bookmark_outlined, title: 'Подборки', onTap: () => onOpen('/podborki', 'Подборки')),
-          _Item(icon: Icons.menu_book_outlined, title: 'Блог', onTap: () => onOpen('/blog', 'Блог')),
           _Item(
             icon: Icons.notifications_none_rounded,
             title: 'Уведомления',
+            valueFuture: PushService.instance.notificationsEnabled(),
             onTap: () => onOpen('/me/notifications', 'Уведомления'),
           ),
           _Item(
@@ -297,6 +292,14 @@ class _Cabinet extends StatelessWidget {
             title: 'Настройки и помощь',
             onTap: () => onOpen('/me/settings', 'Настройки'),
           ),
+          const SizedBox(height: 26),
+          Text('Ещё', style: BrandText.display(size: 18, weight: 800)),
+          const SizedBox(height: 4),
+          _Item(icon: Icons.bookmark_border_rounded, title: 'Сохранённые', onTap: () => onOpen('/favorites', 'Сохранённые')),
+          _Item(icon: Icons.emoji_events_outlined, title: 'Лучшие авторы', onTap: () => onOpen('/top', 'Лучшие авторы')),
+          _Item(icon: Icons.storefront_outlined, title: 'Бренды', onTap: () => onOpen('/companies', 'Бренды')),
+          _Item(icon: Icons.collections_bookmark_outlined, title: 'Подборки', onTap: () => onOpen('/podborki', 'Подборки')),
+          _Item(icon: Icons.menu_book_outlined, title: 'Блог', onTap: () => onOpen('/blog', 'Блог')),
           _Item(icon: Icons.help_outline_rounded, title: 'Поддержка', onTap: () => onOpen('/support', 'Поддержка')),
           _Item(icon: Icons.logout_rounded, title: 'Выйти', onTap: onLogout, last: true),
         ],
@@ -373,11 +376,14 @@ class _TopCard extends StatelessWidget {
 }
 
 class _Item extends StatelessWidget {
-  const _Item({required this.icon, required this.title, required this.onTap, this.last = false});
+  const _Item({required this.icon, required this.title, required this.onTap, this.last = false, this.valueFuture});
   final IconData icon;
   final String title;
   final VoidCallback onTap;
   final bool last;
+
+  /// Подпись справа серым, как в макете («Включены»).
+  final Future<bool?>? valueFuture;
 
   @override
   Widget build(BuildContext context) {
@@ -395,8 +401,13 @@ class _Item extends StatelessWidget {
             Expanded(
               child: Text(title, style: BrandText.body(size: 17, color: Brand.ink, weight: 500)),
             ),
-            const SizedBox(width: 4),
-            const Icon(Icons.chevron_right_rounded, color: Brand.ink3),
+            if (valueFuture != null)
+              FutureBuilder<bool?>(
+                future: valueFuture,
+                builder: (context, snap) => snap.data == null
+                    ? const SizedBox()
+                    : Text(snap.data! ? 'Включены' : 'Выключены', style: BrandText.body(size: 15, color: Brand.ink3)),
+              ),
           ],
         ),
       ),

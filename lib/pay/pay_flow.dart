@@ -10,6 +10,7 @@ import '../nav.dart';
 import '../screens/login_screen.dart';
 import '../web/external.dart';
 import '../ui/kit.dart';
+import '../ui/dialogs.dart';
 
 /// Оплата как на сайте (site/static/pay.js):
 /// 1) не вошёл — вход по номеру и паролю;
@@ -194,26 +195,21 @@ abstract final class PayFlow {
     if (context.mounted) await Nav.open(context, a.href);
   }
 
-  static Future<void> _fail(BuildContext context, String why, {String? go}) {
-    return showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Brand.studio,
-        title: Text('Не получилось', style: BrandText.display(size: 20, weight: 800)),
-        content: Text(why, style: BrandText.body(size: 15)),
-        actions: [
-          if (go != null && go.isNotEmpty)
-            TextButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                Nav.open(context, go);
-              },
-              child: const Text('Продолжить'),
-            ),
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Закрыть')),
-        ],
-      ),
+  static Future<void> _fail(BuildContext context, String why, {String? go}) async {
+    final more = go != null && go.isNotEmpty;
+    final r = await showNamoDialog<bool>(
+      context,
+      icon: Icons.error_outline_rounded,
+      iconColor: Brand.red,
+      iconBg: Ui.redSoft,
+      title: 'Не получилось',
+      text: why,
+      actions: [
+        DialogAction('Закрыть', false, kind: more ? BtnKind.outline : BtnKind.dark),
+        if (more) const DialogAction('Продолжить', true),
+      ],
     );
+    if (r == true && context.mounted) await Nav.open(context, go!);
   }
 }
 

@@ -8,6 +8,7 @@ import '../config.dart';
 import '../nav.dart';
 import '../push/push_service.dart';
 import '../ui/kit.dart';
+import '../ui/notice.dart';
 import 'chats_screen.dart';
 import 'feed_screen.dart';
 import 'profile_screen.dart';
@@ -38,8 +39,11 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   int _tab = 0;
+
+  /// Смена вкладки: новая вкладка быстро проявляется и чуть приподнимается, без рывка.
+  late final _tabIn = AnimationController(vsync: this, duration: const Duration(milliseconds: 220), value: 1);
   final _built = <int>{0};
   StreamSubscription<Uri>? _links;
   StreamSubscription<ForegroundPush>? _push;
@@ -59,6 +63,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _tabIn.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _links?.cancel();
     _push?.cancel();
@@ -83,20 +88,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void _onPush(ForegroundPush p) {
     if (!mounted) return;
     unawaited(Session.instance.refreshUnread());
-    final text = [p.title, p.body].where((s) => s.isNotEmpty).join('\n');
-    if (text.isEmpty) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(text),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 5),
-          action: p.url == null
-              ? null
-              : SnackBarAction(label: 'Открыть', textColor: Colors.white, onPressed: () => _openLink(p.url!)),
-        ),
-      );
+    if (p.title.isEmpty && p.body.isEmpty) return;
+    final url = p.url;
+    final chat = url != null && url.path.startsWith('/me/chats');
+    Notice.show(
+      context,
+      title: p.title,
+      body: p.body,
+      kind: chat ? NoticeKind.chat : NoticeKind.namo,
+      action: url == null ? null : (chat ? 'Ответить' : 'Открыть'),
+      onTap: url == null ? null : () => _openLink(url),
+    );
   }
 
   void _select(int i) {
@@ -105,10 +107,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       HapticFeedback.selectionClick();
       return;
     }
+    HapticFeedback.selectionClick();
     setState(() {
       _tab = i;
       _built.add(i);
     });
+    _tabIn.forward(from: 0);
     if (i == 3 || i == 4) unawaited(Session.instance.refreshUnread());
   }
 
@@ -145,12 +149,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         },
         child: Scaffold(
           backgroundColor: dark ? Brand.ink : Brand.studio,
-          body: IndexedStack(
-            index: _tab,
-            children: [
-              for (var i = 0; i < pages.length; i++)
-                _built.contains(i) ? TickerMode(enabled: i == _tab, child: pages[i]) : const SizedBox.shrink(),
-            ],
+          body: _TabFade(
+            animation: _tabIn,
+            child: IndexedStack(
+              index: _tab,
+              children: [
+                for (var i = 0; i < pages.length; i++)
+                  _built.contains(i) ? TickerMode(enabled: i == _tab, child: pages[i]) : const SizedBox.shrink(),
+              ],
+            ),
           ),
           bottomNavigationBar: ListenableBuilder(
             listenable: Session.instance,
@@ -158,6 +165,24 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 _BottomBar(index: _tab, dark: dark, unread: Session.instance.unread, onTap: _select),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _TabFade extends StatelessWidget {
+  const _TabFade({required this.animation, required this.child});
+  final Animation<double> animation;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+    return FadeTransition(
+      opacity: Tween<double>(begin: .2, end: 1).animate(curved),
+      child: SlideTransition(
+        position: Tween<Offset>(begin: const Offset(0, .012), end: Offset.zero).animate(curved),
+        child: child,
       ),
     );
   }
@@ -174,9 +199,9 @@ class _BottomBar extends StatelessWidget {
   static const _items = [
     (Icons.crop_portrait_rounded, Icons.crop_portrait_rounded, 'Лента'),
     (Icons.search_rounded, Icons.search_rounded, 'Поиск'),
-    (Icons.description_outlined, Icons.description_rounded, 'Заявки'),
-    (Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'Чат'),
-    (Icons.person_outline_rounded, Icons.person_rounded, 'Профиль'),
+    (Icons.description_outlined, Icons.description_outlined, 'Заявки'),
+    (Icons.chat_bubble_outline_rounded, Icons.chat_bubble_outline_rounded, 'Чат'),
+    (Icons.person_outline_rounded, Icons.person_outline_rounded, 'Профиль'),
   ];
 
   @override

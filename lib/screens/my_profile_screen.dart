@@ -13,6 +13,7 @@ import '../nav.dart';
 import '../page/site_page.dart';
 import '../ui/kit.dart';
 import 'author_screen.dart';
+import '../ui/dialogs.dart';
 
 /// «Моя анкета»: автор правит анкету с телефона.
 ///
@@ -110,22 +111,16 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
       return;
     }
     if (_picks == null && _current.isNotEmpty) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: Brand.studio,
-          title: const Text('Новые фото заменят прежние'),
-          content: Text(
+      final ok = await confirmDialog(
+        context,
+        icon: Icons.photo_library_outlined,
+        title: 'Новые фото заменят прежние',
+        text:
             'Сейчас в анкете файлов: ${_current.length}. Сайт принимает набор фото целиком: '
             'выберите все фото, которые должны быть в анкете. Первое станет обложкой.',
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
-            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Выбрать фото')),
-          ],
-        ),
+        ok: 'Выбрать фото',
       );
-      if (ok != true || !mounted) return;
+      if (!ok || !mounted) return;
     }
     final source = await showModalBottomSheet<String>(
       context: context,
@@ -226,18 +221,16 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
         _scroll.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
         return;
       }
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: Brand.studio,
-          icon: const Icon(Icons.check_circle_rounded, color: Ui.green, size: 40),
-          title: const Text('Отправили на проверку'),
-          content: const Text(
+      await showNamoDialog<void>(
+        context,
+        icon: Icons.check_rounded,
+        iconColor: Ui.green,
+        iconBg: Ui.greenSoft,
+        title: 'Отправили на проверку',
+        text:
             'Модератор проверит анкету, обычно за два часа, с 9:00 до 21:00. '
             'Пока он проверяет, бренды видят прежнюю версию.',
-          ),
-          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Хорошо'))],
-        ),
+        actions: const [DialogAction('Хорошо', null, kind: BtnKind.dark)],
       );
       unawaited(Session.instance.refresh());
       if (mounted) Navigator.of(context).maybePop();

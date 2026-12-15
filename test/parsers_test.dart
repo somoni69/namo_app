@@ -63,6 +63,27 @@ void main() {
     expect(c.tallPhoto, '/img/12/0.jpg?v=abc&w=1000');
   });
 
+  test('уведомления: текст без даты, дата отдельно, новые', () {
+    const html = '<ul class="list"><li class="is-new"><a class="list-link" href="/p/5"><svg></svg>'
+        '<span><span class="sr">Новое:</span> Анкета опубликована. Изменения уже на сайте.</span>'
+        '<time>15.12.2026</time></a></li><li><a class="list-link" href="/me"><span>Запрос #3: в работе</span>'
+        '<time>14.12.2026</time></a></li></ul>';
+    final n = Parse.notifications(Parse.doc(html));
+    expect(n.length, 2);
+    expect(n.first.text, 'Анкета опубликована. Изменения уже на сайте.');
+    expect(n.first.date, '15.12.2026');
+    expect(n.first.isNew, isTrue);
+    expect(n.last.href, '/me');
+    expect(n.last.isNew, isFalse);
+  });
+
+  test('имя без значка «Статистика подтверждена»', () {
+    const html = '<article class="print"><a class="print-link" href="/p/7"></a>'
+        '<span class="print-name"><span>Руё</span><span title="Статистика подтверждена">'
+        '<svg class="i ic"></svg><span class="sr">Статистика подтверждена</span></span></span></article>';
+    expect(Parse.cards(Parse.doc(html)).single.name, 'Руё');
+  });
+
   test('анкета модели: цифры, оплата разговора, похожие', () {
     final p = Parse.profile('12', Parse.doc(_profile));
     expect(p.name, 'Анна Б.');

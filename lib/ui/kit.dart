@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/site_http.dart';
 import '../config.dart';
+import 'notice.dart';
 
 /// Цвета макетов, которых нет на сайте: зелёный «свободен / проверено».
 abstract final class Ui {
@@ -153,7 +156,10 @@ class Btn extends StatelessWidget {
       elevation: const WidgetStatePropertyAll(0),
       textStyle: WidgetStatePropertyAll(BrandText.display(size: 16, weight: 700, color: fg)),
     );
-    return TextButton(
+    return Pressable(
+      enabled: !busy && onPressed != null,
+      scale: .97,
+      child: TextButton(
       onPressed: busy ? null : onPressed,
       style: style,
       child: busy
@@ -172,6 +178,41 @@ class Btn extends StatelessWidget {
                 ),
               ],
             ),
+      ),
+    );
+  }
+}
+
+/// Кнопка чуть «вдавливается» под пальцем и мягко возвращается — отклик на нажатие.
+class Pressable extends StatefulWidget {
+  const Pressable({super.key, required this.child, this.enabled = true, this.scale = .96});
+  final Widget child;
+  final bool enabled;
+  final double scale;
+
+  @override
+  State<Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<Pressable> {
+  bool _down = false;
+
+  void _set(bool v) {
+    if (_down != v && mounted) setState(() => _down = v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: widget.enabled ? (_) => _set(true) : null,
+      onPointerUp: (_) => _set(false),
+      onPointerCancel: (_) => _set(false),
+      child: AnimatedScale(
+        scale: _down ? widget.scale : 1,
+        duration: Duration(milliseconds: _down ? 90 : 180),
+        curve: _down ? Curves.easeOut : Curves.easeOutBack,
+        child: widget.child,
+      ),
     );
   }
 }
@@ -190,13 +231,25 @@ class GlassButton extends StatelessWidget {
     return Semantics(
       button: true,
       label: tooltip,
-      child: Material(
-        color: Brand.studio,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
+      child: Pressable(
+        scale: .92,
+        child: Material(
+          color: Brand.studio,
           borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
-          child: SizedBox(width: 46, height: 46, child: Icon(icon, size: 22, color: active ? Brand.red : Brand.ink)),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: SizedBox(
+              width: 46,
+              height: 46,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                switchInCurve: Curves.easeOutBack,
+                transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+                child: Icon(icon, key: ValueKey(icon), size: 22, color: active ? Brand.red : Brand.ink),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -215,22 +268,33 @@ class FavButton extends StatelessWidget {
       button: true,
       toggled: on,
       label: on ? 'Убрать из сохранённых' : 'Сохранить',
-      child: Material(
-        color: Brand.studio,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
+      child: Pressable(
+        scale: .9,
+        child: Material(
+          color: Brand.studio,
           borderRadius: BorderRadius.circular(10),
-          onTap: () {
-            HapticFeedback.selectionClick();
-            onTap();
-          },
-          child: SizedBox(
-            width: size,
-            height: size,
-            child: Icon(
-              on ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
-              size: size * .55,
-              color: on ? Brand.red : Brand.ink,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            child: SizedBox(
+              width: size,
+              height: size,
+              // Сохранили — закладка «прыгает» и краснеет.
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 260),
+                switchInCurve: Curves.easeOutBack,
+                switchOutCurve: Curves.easeIn,
+                transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+                child: Icon(
+                  on ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                  key: ValueKey(on),
+                  size: size * .55,
+                  color: on ? Brand.red : Brand.ink,
+                ),
+              ),
             ),
           ),
         ),
@@ -248,35 +312,91 @@ class Pill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected ? Brand.ink : Brand.studio,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: selected ? Brand.ink : Brand.line, width: 1.2),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        child: Padding(
+    final fg = selected ? Colors.white : Brand.ink;
+    // Выбранный чип плавно темнеет, текст меняется без рывка ширины.
+    return Pressable(
+      enabled: onTap != null,
+      scale: .94,
+      child: GestureDetector(
+        onTap: onTap == null
+            ? null
+            : () {
+                HapticFeedback.selectionClick();
+                onTap!();
+              },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: BrandText.body(
-                  size: 15,
-                  weight: selected ? 700 : 500,
-                  color: selected ? Colors.white : Brand.ink,
+          decoration: BoxDecoration(
+            color: selected ? Brand.ink : Brand.studio,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: selected ? Brand.ink : Brand.line, width: 1.2),
+          ),
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedDefaultTextStyle(
+                  duration: const Duration(milliseconds: 200),
+                  style: BrandText.body(size: 15, weight: selected ? 700 : 500, color: fg),
+                  child: Text(label),
                 ),
-              ),
-              if (trailing != null) ...[
-                const SizedBox(width: 4),
-                Icon(trailing, size: 16, color: selected ? Colors.white : Brand.ink2),
+                if (trailing != null) ...[
+                  const SizedBox(width: 4),
+                  Icon(trailing, size: 16, color: selected ? Colors.white : Brand.ink2),
+                ],
               ],
-            ],
+            ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Появление снизу с проявлением — для карточек, которые только что пришли.
+class Appear extends StatefulWidget {
+  const Appear({super.key, required this.child, this.delay = Duration.zero, this.enabled = true});
+  final Widget child;
+  final Duration delay;
+  final bool enabled;
+
+  @override
+  State<Appear> createState() => _AppearState();
+}
+
+class _AppearState extends State<Appear> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 380),
+    value: widget.enabled ? 0 : 1,
+  );
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.enabled) _t = Timer(widget.delay, () => mounted ? _c.forward() : null);
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
+    return FadeTransition(
+      opacity: a,
+      child: SlideTransition(
+        position: Tween<Offset>(begin: const Offset(0, .06), end: Offset.zero).animate(a),
+        child: widget.child,
       ),
     );
   }
@@ -380,11 +500,8 @@ class Loading extends StatelessWidget {
   );
 }
 
-void toast(BuildContext context, String text) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
-}
+/// Короткое сообщение снизу — тёмная «таблетка», см. [Notice.toast].
+void toast(BuildContext context, String text) => Notice.toast(context, text);
 
 /// Нижний лист выбора одного значения.
 Future<String?> pickOne(

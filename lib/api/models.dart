@@ -537,3 +537,14 @@ class CatalogOptions {
     budgets: const [],
   );
 }
+
+/// Событие из «Уведомлений» кабинета: текст, дата, куда ведёт и новое ли оно.
+class NotificationItem {
+  const NotificationItem({required this.text, required this.date, required this.href, required this.isNew});
+  final String text;
+
+  /// «15.12.2026», как на сайте.
+  final String date;
+  final String href;
+  final bool isNew;
+}

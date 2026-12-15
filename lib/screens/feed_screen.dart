@@ -219,8 +219,10 @@ class _FeedPagerState extends State<_FeedPager> {
 
   void _precache(int i) {
     final items = widget.feed.items;
-    for (final j in [i + 1, i + 2]) {
-      if (j < items.length) {
+    // Анкету текущей карточки — заранее: «Анкета» откроется сразу, без загрузки.
+    if (i >= 0 && i < items.length) NamoApi.prefetchProfile(items[i].id);
+    for (final j in [i, i + 1, i + 2]) {
+      if (j >= 0 && j < items.length) {
         // Следующие фото — заранее и в том же размере, что покажет NetImage: листать без ожидания.
         final mq = MediaQuery.of(context);
         precacheImage(
@@ -246,7 +248,7 @@ class _FeedPagerState extends State<_FeedPager> {
         if (f.items.isNotEmpty && !_warmed) {
           _warmed = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _precache(-1); // первые два фото — сразу после списка
+            if (mounted) _precache(0); // фото и анкета первых карточек — сразу после списка
           });
         }
         if (f.items.isEmpty) {

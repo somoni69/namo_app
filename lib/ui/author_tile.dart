@@ -29,61 +29,64 @@ class AuthorTile extends StatelessWidget {
             builder: (_) => AuthorScreen(id: card.id, preview: card),
           ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AspectRatio(
-              aspectRatio: aspect,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(Ui.radius),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    NetImage(card.gridPhoto, placeholder: initials(card.name)),
-                    if (card.isTop)
-                      const Positioned(
-                        left: 8,
-                        top: 8,
-                        child: Tag('ТОП', color: Colors.white, bg: Brand.red),
-                      ),
-                    if (!compact)
-                      Positioned(
-                        right: 8,
-                        top: 8,
-                        child: ListenableBuilder(
-                          listenable: Session.instance,
-                          builder: (context, _) => FavButton(
-                            on: Session.instance.isFav(card.id),
-                            onTap: () => Session.instance.toggleFav(card.id),
-                            size: 36,
+        child: Pressable(
+          scale: .97,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AspectRatio(
+                aspectRatio: aspect,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(Ui.radius),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      NetImage(card.gridPhoto, placeholder: initials(card.name)),
+                      if (card.isTop)
+                        const Positioned(
+                          left: 8,
+                          top: 8,
+                          child: Tag('ТОП', color: Colors.white, bg: Brand.red),
+                        ),
+                      if (!compact)
+                        Positioned(
+                          right: 8,
+                          top: 8,
+                          child: ListenableBuilder(
+                            listenable: Session.instance,
+                            builder: (context, _) => FavButton(
+                              on: Session.instance.isFav(card.id),
+                              onTap: () => Session.instance.toggleFav(card.id),
+                              size: 36,
+                            ),
                           ),
                         ),
-                      ),
-                    if (card.hasVideo)
-                      const Positioned(
-                        left: 8,
-                        bottom: 8,
-                        child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 24),
-                      ),
-                  ],
+                      if (card.hasVideo)
+                        const Positioned(
+                          left: 8,
+                          bottom: 8,
+                          child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 24),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              card.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: BrandText.display(size: compact ? 15 : 17, weight: 800),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              compact ? card.city : card.line,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: BrandText.body(size: compact ? 13 : 14.5, color: Brand.ink3),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                card.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: BrandText.display(size: compact ? 15 : 17, weight: 800),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                compact ? card.city : card.line,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: BrandText.body(size: compact ? 13 : 14.5, color: Brand.ink3),
+              ),
+            ],
+          ),
         ),
       ),
     );

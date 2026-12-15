@@ -8,6 +8,7 @@ import '../api/site_http.dart';
 import '../config.dart';
 import '../nav.dart';
 import '../ui/kit.dart';
+import '../ui/dialogs.dart';
 
 /// Вход по номеру и паролю — как окно оплаты на сайте (/account/enter):
 /// новый номер создаёт аккаунт, известный — входит. Telegram — веб-страницей.
@@ -91,26 +92,30 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _review() async {
-    final code = await showDialog<String>(
-      context: context,
-      builder: (ctx) {
-        final c = TextEditingController();
-        return AlertDialog(
-          backgroundColor: Brand.studio,
-          title: const Text('Вход для проверки'),
-          content: TextField(
-            controller: c,
-            autofocus: true,
-            autocorrect: false,
-            decoration: const InputDecoration(hintText: 'Код из заметок для проверки'),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
-            TextButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Войти')),
-          ],
-        );
-      },
-    );
+    final c = TextEditingController();
+    final code = await showNamoDialog<String>(
+      context,
+      icon: Icons.verified_user_outlined,
+      title: 'Вход для проверки',
+      content: TextField(
+        controller: c,
+        autofocus: true,
+        autocorrect: false,
+        textAlign: TextAlign.center,
+        style: BrandText.body(size: 17, color: Brand.ink, weight: 600),
+        decoration: InputDecoration(
+          hintText: 'Код из заметок для проверки',
+          filled: true,
+          fillColor: Brand.sheet,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(Ui.radius), borderSide: BorderSide.none),
+        ),
+        onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
+      ),
+      actions: [
+        const DialogAction('Отмена', '', kind: BtnKind.outline),
+        DialogAction('Войти', '\u0000', kind: BtnKind.dark),
+      ],
+    ).then((v) => v == '\u0000' ? c.text.trim() : v);
     if (code == null || code.isEmpty || !mounted) return;
     setState(() => _busy = true);
     try {

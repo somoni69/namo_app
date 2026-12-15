@@ -18,6 +18,7 @@ import '../screens/login_screen.dart';
 import '../ui/author_tile.dart';
 import '../ui/kit.dart';
 import '../ui/request_card.dart';
+import '../ui/dialogs.dart';
 
 /// Страница сайта NAMO, нарисованная нативно.
 ///
@@ -461,6 +462,9 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
         return _label(e, form);
     }
     if ((tag == 'nav' || c.contains('tabs')) && e.children.isNotEmpty && e.children.every((x) => x.localName == 'a')) {
+      // «Настройки | Уведомления» — в приложении это разные экраны (уведомления — с колокольчика), вкладки не нужны.
+      const split = {'/me/settings', '/me/notifications'};
+      if (e.children.every((a) => split.contains(Uri.tryParse(a.attributes['href'] ?? '')?.path))) return const [];
       return [
         SizedBox(
           height: 52,
@@ -1010,21 +1014,13 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
     final f = form.element;
     final confirm = button?.attributes['data-confirm'] ?? f.attributes['data-confirm'];
     if (confirm != null && confirm.isNotEmpty) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: Brand.studio,
-          content: Text(confirm, style: BrandText.body(size: 16, color: Brand.ink)),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(f.attributes['data-confirm-ok'] ?? 'Да'),
-            ),
-          ],
-        ),
+      final ok = await confirmDialog(
+        context,
+        icon: Icons.help_outline_rounded,
+        title: confirm,
+        ok: f.attributes['data-confirm-ok'] ?? button?.attributes['data-confirm-ok'] ?? 'Да',
       );
-      if (ok != true || !mounted) return;
+      if (!ok || !mounted) return;
     }
     final fields = form.collect(button);
     if (f.attributes.containsKey('data-pay')) {

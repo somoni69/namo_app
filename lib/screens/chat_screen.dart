@@ -14,6 +14,7 @@ import '../pay/pay_flow.dart';
 import '../ui/kit.dart';
 import '../web/external.dart';
 import 'login_screen.dart';
+import '../ui/dialogs.dart';
 
 /// Переписка: сообщения приходят с сайта `(/me/chats/<id>/feed)` раз в 3 с,
 /// отправка — `/me/chats/<id>/send.` Правила те же, что в боте: номера и
@@ -228,19 +229,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _close() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Brand.studio,
-        title: const Text('Завершить разговор?'),
-        content: const Text('Писать в этот чат больше не получится.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Завершить')),
-        ],
-      ),
+    final ok = await confirmDialog(
+      context,
+      icon: Icons.chat_bubble_outline_rounded,
+      title: 'Завершить разговор?',
+      text: 'Писать в этот чат больше не получится.',
+      ok: 'Завершить',
+      danger: true,
     );
-    if (ok != true) return;
+    if (!ok) return;
     final err = await NamoApi.chatClose(widget.id);
     if (!mounted) return;
     if (err != null) toast(context, err);

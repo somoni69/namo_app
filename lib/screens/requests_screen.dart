@@ -19,6 +19,21 @@ class RequestsScreen extends StatefulWidget {
 
 class _RequestsScreenState extends State<RequestsScreen> {
   int _tab = 0;
+
+  /// «Все» и «Мои отклики» листаются вбок — пальцем или нажатием на переключатель.
+  final _pages = PageController();
+
+  void _go(int i) {
+    setState(() => _tab = i);
+    _pages.animateToPage(i, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+  }
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
   List<BrandRequest>? _items;
   String? _error;
 
@@ -69,16 +84,19 @@ class _RequestsScreenState extends State<RequestsScreen> {
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: Ui.pad),
-              child: _Segmented(
-                labels: const ['Все', 'Мои отклики'],
-                index: _tab,
-                onChanged: (i) => setState(() => _tab = i),
-              ),
+              child: _Segmented(labels: const ['Все', 'Мои отклики'], controller: _pages, index: _tab, onChanged: _go),
             ),
             Expanded(
-              child: _tab == 0
-                  ? _all()
-                  : ListenableBuilder(listenable: Session.instance, builder: (context, _) => _mine()),
+              child: PageView(
+                controller: _pages,
+                onPageChanged: (i) => setState(() => _tab = i),
+                children: [
+                  _KeepAlive(child: _all()),
+                  _KeepAlive(
+                    child: ListenableBuilder(listenable: Session.instance, builder: (context, _) => _mine()),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -134,8 +152,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
             ? 'Отклики авторов на ваши объявления — в разделе «Мои объявления».'
             : 'Откликайтесь на заявки во вкладке «Все» — бренд увидит вашу анкету.',
         button: me.isBrand ? 'Мои объявления' : 'Смотреть заявки',
-        onTap: () =>
-            me.isBrand ? Nav.open(context, '/me/brand/requests', title: 'Мои объявления') : setState(() => _tab = 0),
+        onTap: () => me.isBrand ? Nav.open(context, '/me/brand/requests', title: 'Мои объявления') : _go(0),
       );
     }
     return RefreshIndicator(
@@ -189,8 +206,9 @@ class _RequestsScreenState extends State<RequestsScreen> {
 }
 
 class _Segmented extends StatelessWidget {
-  const _Segmented({required this.labels, required this.index, required this.onChanged});
+  const _Segmented({required this.labels, required this.controller, required this.index, required this.onChanged});
   final List<String> labels;
+  final PageController controller;
   final int index;
   final ValueChanged<int> onChanged;
 
@@ -200,33 +218,77 @@ class _Segmented extends StatelessWidget {
       height: 48,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(color: Brand.sheet, borderRadius: BorderRadius.circular(Ui.radius)),
-      child: Row(
-        children: [
-          for (var i = 0; i < labels.length; i++)
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => onChanged(i),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  alignment: Alignment.center,
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final w = c.maxWidth / labels.length;
+          return Stack(
+            children: [
+              // Белая плашка едет за страницей — и при нажатии, и при свайпе пальцем.
+              AnimatedBuilder(
+                animation: controller,
+                builder: (context, child) {
+                  final page = controller.hasClients && controller.position.haveDimensions
+                      ? (controller.page ?? index.toDouble())
+                      : index.toDouble();
+                  return Positioned(
+                    left: page.clamp(0, labels.length - 1) * w,
+                    top: 0,
+                    bottom: 0,
+                    width: w,
+                    child: child!,
+                  );
+                },
+                child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: i == index ? Brand.studio : Colors.transparent,
+                    color: Brand.studio,
                     borderRadius: BorderRadius.circular(Ui.radius - 3),
-                    boxShadow: i == index
-                        ? const [BoxShadow(color: Color(0x14000000), blurRadius: 6, offset: Offset(0, 1))]
-                        : null,
-                  ),
-                  child: Text(
-                    labels[i],
-                    style: BrandText.body(size: 16, weight: i == index ? 700 : 500, color: Brand.ink),
+                    boxShadow: const [BoxShadow(color: Color(0x14000000), blurRadius: 6, offset: Offset(0, 1))],
                   ),
                 ),
               ),
-            ),
-        ],
+              Row(
+                children: [
+                  for (var i = 0; i < labels.length; i++)
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => onChanged(i),
+                        child: Center(
+                          child: AnimatedDefaultTextStyle(
+                            duration: const Duration(milliseconds: 200),
+                            style: BrandText.body(size: 16, weight: i == index ? 700 : 500, color: Brand.ink),
+                            child: Text(labels[i]),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
       ),
     );
+  }
+}
+
+/// Список не пересоздаётся при перелистывании: прокрутка и данные остаются на месте.
+class _KeepAlive extends StatefulWidget {
+  const _KeepAlive({required this.child});
+  final Widget child;
+
+  @override
+  State<_KeepAlive> createState() => _KeepAliveState();
+}
+
+class _KeepAliveState extends State<_KeepAlive> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }
 

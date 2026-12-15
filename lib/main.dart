@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:app_links/app_links.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -106,6 +107,14 @@ class NamoApp extends StatelessWidget {
           brightness: Brightness.light,
         ),
         scaffoldBackgroundColor: Brand.studio,
+        // Экраны въезжают справа, предыдущий чуть уходит влево; назад — свайпом от левого края.
+        // Одинаково на Android и iOS, фото из ленты при этом перелетает в анкету.
+        pageTransitionsTheme: const PageTransitionsTheme(
+          builders: {
+            TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          },
+        ),
         fontFamily: 'LibreFranklin',
         fontFamilyFallback: const ['LibreFranklinLatin'],
         snackBarTheme: const SnackBarThemeData(

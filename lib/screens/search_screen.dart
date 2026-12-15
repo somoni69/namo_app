@@ -26,11 +26,19 @@ class _SearchScreenState extends State<SearchScreen> {
   CatalogOptions _opts = CatalogOptions.fallback;
   final _items = <AuthorCard>[];
   int _page = 0;
-  int _total = 0;
   bool _more = true;
   bool _loading = false;
   String? _error;
   int _run = 0;
+
+  /// Фильтр сменился, новые ещё грузятся: старые карточки бледнеют, а не исчезают.
+  bool _replacing = false;
+
+  /// Карточки, которые уже показали, — второй раз при прокрутке не «въезжают».
+  final _shown = <String>{};
+
+  /// Номер первой карточки последней пачки — от него волна появления.
+  int _batchStart = 0;
 
   @override
   void initState() {
@@ -55,7 +63,8 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _load({bool reset = false}) async {
     if (reset) {
       _run++;
-      _items.clear();
+      _replacing = _items.isNotEmpty;
+      if (!_replacing) _items.clear();
       _page = 0;
       _more = true;
       _loading = false;
@@ -67,15 +76,28 @@ class _SearchScreenState extends State<SearchScreen> {
     try {
       final r = await NamoApi.catalog(_f, page: _page + 1);
       if (run != _run || !mounted) return;
-      final seen = _items.map((e) => e.id).toSet();
       setState(() {
+        if (_replacing) {
+          _items.clear();
+          _shown.clear();
+          _replacing = false;
+        }
+        final seen = _items.map((e) => e.id).toSet();
+        _batchStart = _items.length;
         _items.addAll(r.items.where((e) => seen.add(e.id)));
         _page++;
-        _total = r.total;
         _more = r.hasMore && r.items.isNotEmpty;
       });
     } on SiteException catch (e) {
-      if (run == _run && mounted) setState(() => _error = e.message);
+      if (run == _run && mounted) {
+        setState(() {
+          _error = e.message;
+          if (_replacing) {
+            _items.clear();
+            _replacing = false;
+          }
+        });
+      }
     } finally {
       if (run == _run && mounted) setState(() => _loading = false);
     }
@@ -223,6 +245,11 @@ class _SearchScreenState extends State<SearchScreen> {
                         borderRadius: BorderRadius.circular(Ui.radius),
                         borderSide: BorderSide.none,
                       ),
+                      // Пишем — поле обводится, рамка проявляется плавно.
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(Ui.radius),
+                        borderSide: const BorderSide(color: Brand.ink, width: 1.4),
+                      ),
                     ),
                   ),
                 ),
@@ -295,8 +322,6 @@ class _SearchScreenState extends State<SearchScreen> {
                           TextSpan(
                             children: [
                               TextSpan(text: 'Подходящие авторы', style: BrandText.display(size: 18, weight: 800)),
-                              if (_page > 0)
-                                TextSpan(text: '  $_total', style: BrandText.body(size: 14, color: Brand.ink3)),
                             ],
                           ),
                           maxLines: 1,
@@ -307,15 +332,38 @@ class _SearchScreenState extends State<SearchScreen> {
                         onTap: _pickSort,
                         child: Row(
                           children: [
-                            Text(
-                              _label(_opts.sorts, _f.sort.isEmpty ? 'rating' : _f.sort, 'По рейтингу'),
-                              style: BrandText.body(size: 14, color: Brand.ink3),
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 220),
+                              child: Text(
+                                _label(
+                                  _opts.sorts,
+                                  _f.sort.isEmpty ? 'rating' : _f.sort,
+                                  'По рейтингу',
+                                ).replaceAll(' NAMO', ''),
+                                key: ValueKey(_f.sort),
+                                style: BrandText.body(size: 14, color: Brand.ink3),
+                              ),
                             ),
                             const Icon(Icons.expand_more_rounded, size: 18, color: Brand.ink3),
                           ],
                         ),
                       ),
                     ],
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: AnimatedOpacity(
+                  opacity: _replacing ? 1 : 0,
+                  duration: const Duration(milliseconds: 200),
+                  child: const Padding(
+                    padding: EdgeInsets.fromLTRB(Ui.pad, 0, Ui.pad, 10),
+                    child: LinearProgressIndicator(
+                      minHeight: 2,
+                      color: Brand.red,
+                      backgroundColor: Brand.line,
+                      borderRadius: BorderRadius.all(Radius.circular(2)),
+                    ),
                   ),
                 ),
               ),
@@ -347,16 +395,28 @@ class _SearchScreenState extends State<SearchScreen> {
               else
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: Ui.pad),
-                  sliver: SliverGrid(
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 18,
-                      childAspectRatio: .66,
-                    ),
-                    delegate: SliverChildBuilderDelegate(
-                      (context, i) => AuthorTile(card: _items[i], aspect: .82),
-                      childCount: _items.length,
+                  sliver: SliverAnimatedOpacity(
+                    opacity: _replacing ? .35 : 1,
+                    duration: const Duration(milliseconds: 220),
+                    sliver: SliverGrid(
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        crossAxisSpacing: 12,
+                        mainAxisSpacing: 18,
+                        childAspectRatio: .66,
+                      ),
+                      delegate: SliverChildBuilderDelegate((context, i) {
+                        final c = _items[i];
+                        // Новые карточки въезжают волной: каждая следующая чуть позже.
+                        final fresh = _shown.add(c.id);
+                        final step = (i - _batchStart).clamp(0, 8);
+                        return Appear(
+                          key: ValueKey(c.id),
+                          enabled: fresh,
+                          delay: Duration(milliseconds: 45 * step),
+                          child: AuthorTile(card: c, aspect: .82),
+                        );
+                      }, childCount: _items.length),
                     ),
                   ),
                 ),

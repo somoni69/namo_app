@@ -11,6 +11,8 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.1.0
+  # Переход между экранами как на iPhone (сдвиг и свайп назад от края) — и на Android.
+  cupertino_ui: ^1.1.8
   # 6.2.0-beta.3: нужна для AGP 9 (в 6.1.5 Android-сборка падает). Вернуться на стабильную, когда выйдет 6.2.0.
   url_launcher: ^6.3.2
   share_plus: ^13.3.1

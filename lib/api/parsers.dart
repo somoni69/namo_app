@@ -28,11 +28,14 @@ abstract final class Parse {
           RegExp(r'/p/(\d+)').firstMatch(href)?.group(1) ?? a.querySelector('[data-fav]')?.attributes['data-fav'];
       if (id == null) continue;
       final imgs = a.querySelectorAll('.print-crop img');
+      // В .print-name за именем идёт значок «Статистика подтверждена» со скрытым текстом — берём только имя.
+      final nameEl = a.querySelector('.print-name');
+      final nameText = nameEl == null ? '' : _t(nameEl.children.isNotEmpty ? nameEl.children.first : nameEl);
       final lines = a.querySelectorAll('.print-line').map(_t).where((s) => s.isNotEmpty).toList();
       out.add(
         AuthorCard(
           id: id,
-          name: _t(a.querySelector('.print-name')),
+          name: nameText,
           line: lines.isNotEmpty ? lines.first : '',
           extra: lines.skip(1).toList(),
           terms: _t(a.querySelector('.print-price')),
@@ -184,6 +187,31 @@ abstract final class Parse {
           meta: _t(a.querySelector('.call-what')),
         ),
       );
+    }
+    return out;
+  }
+
+  // ─────────────────────────── уведомления ───────────────────────────
+
+  /// /me/notifications: `ul.list > li[.is-new] > a.list-link` — значок, текст, `<time>`.
+  static List<NotificationItem> notifications(Document d) {
+    final out = <NotificationItem>[];
+    for (final li in d.querySelectorAll('ul.list > li')) {
+      final a = li.querySelector('a') ?? li;
+      final time = a.querySelector('time');
+      final date = _t(time);
+      final copy = a.clone(true);
+      for (final x in copy.querySelectorAll('time, .sr, svg')) {
+        x.remove();
+      }
+      final text = _t(copy);
+      if (text.isEmpty) continue;
+      out.add(NotificationItem(
+        text: text,
+        date: date,
+        href: a.attributes['href'] ?? '',
+        isNew: li.classes.contains('is-new'),
+      ));
     }
     return out;
   }

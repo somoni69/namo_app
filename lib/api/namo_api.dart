@@ -36,12 +36,57 @@ abstract final class NamoApi {
     return _options ?? CatalogOptions.fallback;
   }
 
-  static Future<AuthorProfile> profile(String id) async {
+  /// Недавно открытые анкеты: лента грузит анкету заранее, пока карточка на экране, —
+  /// «Анкета» открывается сразу целиком, без заготовки и прыжка вёрстки.
+  static final _profiles = <String, ({DateTime at, Future<AuthorProfile> data, AuthorProfile? done})>{};
+  static const _profileTtl = Duration(minutes: 3);
+
+  static String _profileKey(String id) => '$id|${Session.instance.loggedIn}';
+
+  /// Готовая анкета из памяти (если уже загружена и не устарела).
+  static AuthorProfile? cachedProfile(String id) {
+    final e = _profiles[_profileKey(id)];
+    if (e == null || DateTime.now().difference(e.at) > _profileTtl) return null;
+    return e.done;
+  }
+
+  /// Загрузить анкету заранее; ошибки молча пропускаем.
+  static void prefetchProfile(String id) => unawaited(profile(id).then((_) {}, onError: (_) {}));
+
+  static Future<AuthorProfile> profile(String id, {bool fresh = false}) {
+    final key = _profileKey(id);
+    final e = _profiles[key];
+    if (!fresh && e != null && DateTime.now().difference(e.at) <= _profileTtl) return e.data;
+    if (_profiles.length > 40) _profiles.remove(_profiles.keys.first);
+    final at = DateTime.now();
+    final f = _loadProfile(id);
+    _profiles[key] = (at: at, data: f, done: null);
+    f.then(
+      (p) {
+        if (identical(_profiles[key]?.data, f)) _profiles[key] = (at: at, data: f, done: p);
+      },
+      onError: (_) {
+        if (identical(_profiles[key]?.data, f)) _profiles.remove(key);
+      },
+    );
+    return f;
+  }
+
+  static Future<AuthorProfile> _loadProfile(String id) async {
     final res = await _http.get('/p/$id');
     if (res.status == 404) throw SiteException('Анкета снята с публикации.');
     if (!res.ok) throw SiteException('Анкета не загрузилась (${res.status}).');
     final realId = RegExp(r'/p/(\d+)').firstMatch(res.url.path)?.group(1) ?? id;
     return Parse.profile(realId, Parse.doc(res.body));
+  }
+
+  // ─────────────── уведомления ───────────────
+
+  static Future<List<NotificationItem>> notifications() async {
+    final res = await _http.get('/me/notifications');
+    if (res.status == 401 || res.url.path.startsWith('/login')) throw NeedLogin();
+    if (!res.ok) throw SiteException('Уведомления не загрузились (${res.status}).');
+    return Parse.notifications(Parse.doc(res.body));
   }
 
   // ─────────────── заявки ───────────────

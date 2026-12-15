@@ -118,6 +118,18 @@ class PushService {
     return null;
   }
 
+  /// Разрешены ли уведомления на телефоне (для строки «Уведомления» в профиле).
+  Future<bool?> notificationsEnabled() async {
+    if (!_initialized) return null;
+    try {
+      final s = await FirebaseMessaging.instance.getNotificationSettings();
+      return s.authorizationStatus == AuthorizationStatus.authorized ||
+          s.authorizationStatus == AuthorizationStatus.provisional;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Синхронизирует FCM-токен с текущей cookie-сессией `tb`:
   /// - если пользователь вошёл (`tb` есть) → `POST /me/push/register`;
   /// - если вышел (`tb` пропала после регистрации) → `POST /me/push/unregister`.

@@ -10,6 +10,7 @@ import 'screens/first_message_screen.dart';
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
 import 'screens/my_profile_screen.dart';
+import 'screens/notifications_screen.dart';
 import 'screens/saved_screen.dart';
 import 'screens/support_screen.dart';
 import 'ui/kit.dart';
@@ -39,6 +40,7 @@ abstract final class Nav {
     if (path == '/favorites') return const SavedScreen();
     if (path == '/add' || path == '/add/') return const AddKindScreen();
     if (path == '/support') return const SupportScreen();
+    if (path == '/me/notifications') return const NotificationsScreen();
     return null;
   }
 

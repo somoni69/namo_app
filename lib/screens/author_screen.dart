@@ -43,7 +43,9 @@ class _AuthorScreenState extends State<AuthorScreen> {
       final mq = MediaQuery.of(context);
       _solid.value = _scroll.offset > mq.size.height * .44 - mq.padding.top - 64;
     });
-    _load();
+    // Лента уже загрузила анкету заранее — показываем её сразу, без заготовки.
+    _p = NamoApi.cachedProfile(widget.id);
+    if (_p == null) _load();
   }
 
   @override
@@ -53,10 +55,10 @@ class _AuthorScreenState extends State<AuthorScreen> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool fresh = false}) async {
     setState(() => _error = null);
     try {
-      final p = await NamoApi.profile(widget.id);
+      final p = await NamoApi.profile(widget.id, fresh: fresh);
       if (mounted) setState(() => _p = p);
     } on SiteException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -177,9 +179,23 @@ class _AuthorScreenState extends State<AuthorScreen> {
                             borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
                           ),
                           padding: const EdgeInsets.fromLTRB(Ui.pad, 26, Ui.pad, 0),
-                          child: p == null
-                              ? _Placeholder(preview: widget.preview, error: _error, onRetry: _load)
-                              : _Body(p: p, onMedia: _openMedia),
+                          // Анкета догрузилась — содержимое мягко проявляется поверх заготовки.
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 260),
+                            switchInCurve: Curves.easeOutCubic,
+                            layoutBuilder: (current, previous) => Stack(
+                              alignment: Alignment.topCenter,
+                              children: [...previous, ?current],
+                            ),
+                            child: p == null
+                                ? _Placeholder(
+                                    key: const ValueKey('wait'),
+                                    preview: widget.preview,
+                                    error: _error,
+                                    onRetry: () => _load(fresh: true),
+                                  )
+                                : _Body(key: const ValueKey('body'), p: p, onMedia: _openMedia),
+                          ),
                         ),
                       ),
                     ],
@@ -245,7 +261,21 @@ class _AuthorScreenState extends State<AuthorScreen> {
                 ],
               ),
             ),
-            if (p?.contact != null) Positioned(left: 0, right: 0, bottom: 0, child: _ContactBar(p: p!)),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              // «Связаться» выезжает снизу, когда анкета загрузилась.
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 280),
+                switchInCurve: Curves.easeOutCubic,
+                transitionBuilder: (c, a) => SlideTransition(
+                  position: Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero).animate(a),
+                  child: c,
+                ),
+                child: p?.contact != null ? _ContactBar(key: const ValueKey('bar'), p: p!) : const SizedBox.shrink(),
+              ),
+            ),
           ],
         ),
       ),
@@ -254,7 +284,7 @@ class _AuthorScreenState extends State<AuthorScreen> {
 }
 
 class _Placeholder extends StatelessWidget {
-  const _Placeholder({required this.preview, required this.error, required this.onRetry});
+  const _Placeholder({super.key, required this.preview, required this.error, required this.onRetry});
   final AuthorCard? preview;
   final String? error;
   final VoidCallback onRetry;
@@ -277,7 +307,7 @@ class _Placeholder extends StatelessWidget {
 }
 
 class _Body extends StatelessWidget {
-  const _Body({required this.p, required this.onMedia});
+  const _Body({super.key, required this.p, required this.onMedia});
   final AuthorProfile p;
   final ValueChanged<int> onMedia;
 
@@ -549,7 +579,7 @@ class _Portfolio extends StatelessWidget {
 }
 
 class _ContactBar extends StatelessWidget {
-  const _ContactBar({required this.p});
+  const _ContactBar({super.key, required this.p});
   final AuthorProfile p;
 
   @override
