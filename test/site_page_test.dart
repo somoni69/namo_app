@@ -1,0 +1,87 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:namo_app/api/parsers.dart';
+import 'package:namo_app/page/site_page.dart';
+
+// Форма — как «Настройки» на сайте (dash_settings.html, данные выдуманы).
+const _html = '''
+<section class="dash-main">
+<header class="dash-head"><div><h1>Настройки</h1></div></header>
+<form class="panel form" method="post" action="/me/settings">
+  <h2>Анкета</h2>
+  <label class="agree"><input type="checkbox" name="visibility" value="hidden"><span>Скрыть анкету из каталога</span><small>Данные сохранятся.</small></label>
+  <label class="agree"><input type="checkbox" name="notify_stats" value="1" checked><span>Статистика раз в неделю</span></label>
+  <input type="hidden" name="push_shown" value="1">
+  <div class="row-btns"><button class="btn btn-red" type="submit">Сохранить настройки</button></div>
+</form>
+<form method="post" action="/me/delete" class="line-form" data-confirm="Отправить запрос?" data-confirm-ok="Отправить">
+  <input class="ctl" name="reason" maxlength="300" placeholder="Причина">
+  <button class="btn" type="submit">Запросить удаление</button>
+</form>
+<script>alert(1)</script>
+<p class="sr">не показывать</p>
+</section>''';
+
+void main() {
+  testWidgets('форма сайта: флажки и отправка как в браузере', (tester) async {
+    final root = Parse.doc(_html).querySelector('.dash-main')!;
+    final sent = <SiteFormSubmit>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SiteHtmlView(
+          root: root,
+          base: Uri.parse('https://namo.tj/me/settings'),
+          cookie: '',
+          onLink: (_) async {},
+          onSubmit: (s) async => sent.add(s),
+        ),
+      ),
+    ));
+    expect(find.text('Скрыть анкету из каталога'), findsOneWidget);
+    expect(find.text('Данные сохранятся.'), findsOneWidget);
+    expect(find.text('не показывать'), findsNothing);
+    expect(find.textContaining('alert'), findsNothing);
+
+    await tester.tap(find.text('Скрыть анкету из каталога'));
+    await tester.pump();
+    await tester.tap(find.text('Сохранить настройки'));
+    await tester.pumpAndSettle();
+
+    expect(sent, hasLength(1));
+    final s = sent.single;
+    expect(s.method, 'POST');
+    expect(s.action, '/me/settings');
+    expect(s.fields.map((e) => '${e.key}=${e.value}'), ['visibility=hidden', 'notify_stats=1', 'push_shown=1']);
+  });
+
+  testWidgets('форма с подтверждением: без «Отправить» ничего не уходит', (tester) async {
+    final root = Parse.doc(_html).querySelector('.dash-main')!;
+    final sent = <SiteFormSubmit>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SiteHtmlView(
+          root: root,
+          base: Uri.parse('https://namo.tj/me/settings'),
+          cookie: '',
+          onLink: (_) async {},
+          onSubmit: (s) async => sent.add(s),
+        ),
+      ),
+    ));
+    await tester.enterText(find.byType(TextField), 'переезжаю');
+    await tester.ensureVisible(find.text('Запросить удаление'));
+    await tester.tap(find.text('Запросить удаление'));
+    await tester.pumpAndSettle();
+    expect(find.text('Отправить запрос?'), findsOneWidget);
+    await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
+    expect(sent, isEmpty);
+
+    await tester.tap(find.text('Запросить удаление'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Отправить'));
+    await tester.pumpAndSettle();
+    expect(sent.single.action, '/me/delete');
+    expect(sent.single.fields.map((e) => '${e.key}=${e.value}'), ['reason=переезжаю']);
+  });
+}

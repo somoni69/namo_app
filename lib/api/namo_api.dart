@@ -1,0 +1,422 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../push/push_service.dart';
+import 'models.dart';
+import 'parsers.dart';
+import 'site_form.dart';
+import 'site_http.dart';
+
+/// Запросы нативных экранов к сайту NAMO.
+abstract final class NamoApi {
+  static SiteHttp get _http => SiteHttp.instance;
+
+  static CatalogOptions? _options;
+
+  // ─────────────── каталог ───────────────
+
+  /// Одна страница каталога (24 анкеты) — так же, как «Показать ещё» на сайте.
+  static Future<CatalogPage> catalog(CatalogFilter f, {int page = 1}) async {
+    final res = await _http.get('/catalog', query: {...f.toQuery(), 'partial': '1', 'page': '$page'});
+    if (!res.ok) throw SiteException('Каталог не загрузился (${res.status}).');
+    final items = Parse.cards(Parse.doc(res.body));
+    final total = int.tryParse(res.headers['x-total'] ?? '') ?? items.length;
+    final more = res.headers['x-more'] == '1';
+    return CatalogPage(items, total, more);
+  }
+
+  static Future<CatalogOptions> catalogOptions() async {
+    if (_options != null) return _options!;
+    try {
+      final res = await _http.get('/catalog');
+      if (res.ok) _options = Parse.catalogOptions(Parse.doc(res.body));
+    } catch (_) {}
+    return _options ?? CatalogOptions.fallback;
+  }
+
+  static Future<AuthorProfile> profile(String id) async {
+    final res = await _http.get('/p/$id');
+    if (res.status == 404) throw SiteException('Анкета снята с публикации.');
+    if (!res.ok) throw SiteException('Анкета не загрузилась (${res.status}).');
+    final realId = RegExp(r'/p/(\d+)').firstMatch(res.url.path)?.group(1) ?? id;
+    return Parse.profile(realId, Parse.doc(res.body));
+  }
+
+  // ─────────────── заявки ───────────────
+
+  static Future<List<BrandRequest>> requests() async {
+    final res = await _http.get('/requests');
+    if (!res.ok) throw SiteException('Заявки не загрузились (${res.status}).');
+    return Parse.requests(Parse.doc(res.body));
+  }
+
+  // ─────────────── вход ───────────────
+
+  /// Вход или регистрация по номеру и паролю (`/account/enter`, как окно оплаты на сайте).
+  /// Возвращает null при успехе или (поле, причина).
+  static Future<(String, String)?> enter(String phone, String password) async {
+    final res = await _http.post('/account/enter', {
+      'phone_cc': 'tj',
+      'phone': phone,
+      'password': password,
+      'next': '/me',
+    });
+    final j = res.json;
+    if (j['ok'] == true) {
+      await Session.instance.refresh();
+      unawaited(PushService.instance.syncWithSession());
+      return null;
+    }
+    return ('${j['field'] ?? 'password'}', '${j['why'] ?? 'Не получилось. Попробуйте ещё раз.'}');
+  }
+
+  /// Вход через Telegram: ключ, код для бота и ссылка на бота (cookie браузера входа сохраняется в CookieStore).
+  static Future<TelegramLogin> telegramLogin() async {
+    final res = await _http.get('/login', query: {'via': 'telegram', 'next': '/me'});
+    if (res.url.path.startsWith('/me')) {
+      await Session.instance.refresh();
+      throw SiteException('Вы уже вошли.');
+    }
+    final d = Parse.doc(res.body);
+    final token = d.querySelector('[data-login]')?.attributes['data-login'] ?? '';
+    final code = (d.querySelector('.login-code')?.text ?? '').trim();
+    final link = d.querySelector('a[data-tg-open]')?.attributes['href'] ?? '';
+    if (token.isEmpty || code.isEmpty) throw SiteException('Вход через Telegram сейчас недоступен. Попробуйте позже.');
+    return TelegramLogin(token, code, link);
+  }
+
+  /// true — вошли, false — ещё ждём, null — код устарел.
+  static Future<bool?> telegramCheck(String token) async {
+    try {
+      final res = await _http.get('/login/check/$token', json: true);
+      final j = res.json;
+      if (j['ok'] == true) {
+        await Session.instance.refresh();
+        unawaited(PushService.instance.syncWithSession());
+        return true;
+      }
+      return j['expired'] == true ? null : false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Вход проверяющих App Store и Google Play по коду из заметок для проверки.
+  static Future<bool> reviewLogin(String code) async {
+    final res = await _http.postFields('/login/review', [MapEntry('code', code)]);
+    if (res.status == 404) throw SiteException('Вход для проверки сейчас выключен.');
+    final ok = res.url.path.startsWith('/me');
+    if (ok) {
+      await Session.instance.refresh();
+      unawaited(PushService.instance.syncWithSession());
+    }
+    return ok;
+  }
+
+  static Future<void> logout() async {
+    try {
+      await _http.post('/logout', const {}, json: false);
+    } catch (_) {}
+    await Session.instance.refresh();
+    unawaited(PushService.instance.syncWithSession());
+  }
+
+  // ─────────────── кабинет ───────────────
+
+  /// Кабинет: null — не вошли.
+  static Future<Me?> me() async {
+    if (!await _http.hasSession()) return null;
+    final res = await _http.get('/me');
+    final p = res.url.path;
+    if (p.startsWith('/login') || res.status == 401) return null;
+    if (!res.ok) throw SiteException('Кабинет не загрузился (${res.status}).');
+    return Parse.me(res.url, Parse.doc(res.body));
+  }
+
+  // ─────────────── чаты ───────────────
+
+  static Future<List<ChatRow>> chats() async {
+    final res = await _http.get('/me/chats/rows');
+    if (res.status == 401) throw NeedLogin();
+    if (!res.ok) throw SiteException('Чаты не загрузились (${res.status}).');
+    return Parse.chatRows(Parse.doc('<div>${res.body}</div>'));
+  }
+
+  static Future<ChatHead> chatHead(int cid) async {
+    final res = await _http.get('/me/chats/$cid');
+    if (res.url.path.startsWith('/login') || res.status == 401) throw NeedLogin();
+    if (!res.ok) throw SiteException('Чат не открылся (${res.status}).');
+    return Parse.chatHead(Parse.doc(res.body));
+  }
+
+  static Future<ChatFeed> chatFeed(int cid, {int after = 0}) async {
+    final res = await _http.get('/me/chats/$cid/feed', query: {'after': '$after'}, json: true);
+    if (res.status == 401) throw NeedLogin();
+    final j = res.json;
+    if (j['ok'] != true) throw SiteException('Чат не загрузился.');
+    final msgs = (j['msgs'] as List? ?? const []).whereType<Map<String, dynamic>>().map(ChatMessage.fromJson).toList();
+    final typing = (j['typing'] as List? ?? const []).contains(cid);
+    return ChatFeed(
+      messages: msgs,
+      status: '${j['status'] ?? 'open'}',
+      read: (j['read'] as num?)?.toInt() ?? 0,
+      deal: '${j['deal'] ?? 'none'}',
+      needPay: j['need_pay'] == true,
+      peerTyping: typing,
+    );
+  }
+
+  /// Отправить сообщение. Возвращает (ok, причина отказа, нужна оплата).
+  static Future<({bool ok, String why, bool needPay, int masked})> send(int cid, String text) async {
+    final res = await _http.post('/me/chats/$cid/send', {'text': text});
+    final j = res.json;
+    return (
+      ok: j['ok'] == true,
+      why: '${j['why'] ?? ''}',
+      needPay: j['need_pay'] == true,
+      masked: (j['masked'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  static Future<void> typing(int cid) async {
+    try {
+      await _http.post('/me/chats/$cid/typing', const {});
+    } catch (_) {}
+  }
+
+  /// «Договорились» / «Не договорились» / «Съёмка прошла».
+  static Future<String?> deal(int cid, String act, {int? score, String text = ''}) async {
+    final res = await _http.post('/me/chats/$cid/deal', {
+      'act': act,
+      if (score != null) 'score': '$score',
+      if (text.isNotEmpty) 'text': text,
+    }, json: false);
+    if (res.url.path == '/me/chats/$cid' && res.ok) {
+      final err = Parse.formError(Parse.doc(res.body));
+      return err.isEmpty ? null : err;
+    }
+    return res.ok ? null : 'Не получилось. Попробуйте ещё раз.';
+  }
+
+  /// Фото в чат. Возвращает причину отказа или null.
+  static Future<String?> chatPhoto(int cid, List<int> bytes, String name, {String text = ''}) async {
+    final res = await _http.multipart(
+      '/me/chats/$cid/photo',
+      [if (text.isNotEmpty) MapEntry('text', text)],
+      [(field: 'photo', name: name.isEmpty ? 'photo.jpg' : name, bytes: bytes, type: 'image/jpeg')],
+      json: true,
+    );
+    final j = res.json;
+    if (j['ok'] == true) return null;
+    return '${j['why'] ?? 'Фото не отправилось.'}';
+  }
+
+  static Future<String?> chatClose(int cid) async {
+    final res = await _http.post('/me/chats/$cid/close', const {}, json: false);
+    if (!res.ok) return 'Не получилось завершить разговор.';
+    final err = Parse.formError(Parse.doc(res.body));
+    return err.isEmpty ? null : err;
+  }
+
+  /// «Продолжить в Telegram»: бот присылает переписку к себе. Возвращает ссылку на бота.
+  static Future<String> chatTelegram(int cid) async {
+    final res = await _http.post('/me/chats/$cid/telegram', const {});
+    final j = res.json;
+    if (j['ok'] == true && j['go'] is String) return j['go'] as String;
+    throw SiteException('${j['why'] ?? 'Не получилось. Попробуйте через минуту.'}');
+  }
+
+  // ─────────────── избранное ───────────────
+
+  /// Избранное бренда на сайте. У остальных — только в телефоне.
+  static Future<void> favToggle(String id, bool on) async {
+    await _http.post('/me/fav', {'op': on ? 'add' : 'remove', 'sub_id': id});
+  }
+
+  static Future<Set<String>> favIds() async {
+    final res = await _http.get('/me/fav.json', json: true);
+    final ids = res.json['ids'];
+    return ids is List ? ids.map((e) => '$e').toSet() : <String>{};
+  }
+
+  // ─────────────── моя анкета ───────────────
+
+  static Future<MyProfileState> myProfile() async {
+    final res = await _http.get('/me/creator/profile');
+    if (res.url.path.startsWith('/login') || res.status == 401) throw NeedLogin();
+    if (!res.ok) throw SiteException('Анкета не загрузилась (${res.status}).');
+    return MyProfileState.parse(Parse.doc(res.body));
+  }
+
+  /// Форма правки анкеты. null — сайт её сейчас не даёт (вернётся адрес страницы, которую он показал).
+  static Future<({SiteForm? form, Uri page})> profileForm(String editUrl) async {
+    final res = await _http.get(editUrl);
+    if (res.url.path.startsWith('/login')) throw NeedLogin();
+    return (form: SiteForm.parse(Parse.doc(res.body)), page: res.url);
+  }
+
+  /// Загрузить фото или видео к форме. Возвращает имя файла для поля `staged`.
+  static Future<String> uploadMedia(String stage, String fileName, List<int> bytes, {bool video = false}) async {
+    final res = await _http.upload(
+      '/add/upload?stage=${Uri.encodeQueryComponent(stage)}',
+      field: 'file',
+      fileName: fileName,
+      bytes: bytes,
+      contentType: video ? 'video/mp4' : 'image/jpeg',
+    );
+    final j = res.json;
+    final id = j['id'];
+    if (res.ok && id is String && id.isNotEmpty) return id;
+    throw SiteException('${j['error'] ?? 'Файл не загрузился. Попробуйте другой.'}');
+  }
+
+  /// «Сохранить»: форма уходит на сайт, затем черновик отправляется модератору.
+  /// Ошибки в ответах — новая форма с отметками у полей.
+  static Future<({SiteForm? errors, String? sent})> saveProfile(SiteForm form, List<String> staged) async {
+    final res = await _http.postFields(form.action, form.body(staged));
+    final done = RegExp(r'^/add/done/([A-Za-z0-9_-]{10,40})').firstMatch(res.url.path);
+    if (done == null) {
+      final again = SiteForm.parse(Parse.doc(res.body));
+      if (again != null) return (errors: again, sent: null);
+      final why = Parse.formError(Parse.doc(res.body));
+      throw SiteException(why.isNotEmpty ? why : 'Сайт не принял анкету (${res.status}). Попробуйте ещё раз.');
+    }
+    final token = done.group(1)!;
+    final sent = await _http.postFields('/add/send/$token', const []);
+    if (!sent.ok) throw SiteException('Анкета сохранена, но не отправилась на проверку. Попробуйте ещё раз.');
+    return (errors: null, sent: token);
+  }
+
+  /// «Принимаю предложения»: анкета видна в каталоге (настройка «Скрыть анкету из каталога» выключена).
+  static Future<bool> profileVisible() async {
+    final res = await _http.get('/me/settings');
+    final f = Parse.doc(res.body).querySelector('form[action="/me/settings"]');
+    return f?.querySelector('input[name=visibility]')?.attributes.containsKey('checked') != true;
+  }
+
+  static Future<void> setProfileVisible(bool visible) async {
+    final res = await _http.get('/me/settings');
+    final f = Parse.doc(res.body).querySelector('form[action="/me/settings"]');
+    if (f == null) throw SiteException('Настройки не загрузились.');
+    // Форма настроек сохраняет все флажки сразу: передаём остальные как есть.
+    final fields = <MapEntry<String, String>>[];
+    for (final i in f.querySelectorAll('input[name]')) {
+      final name = i.attributes['name']!;
+      final type = i.attributes['type'] ?? 'text';
+      final v = i.attributes['value'] ?? '';
+      if (name == 'visibility') {
+        if (!visible) fields.add(MapEntry(name, v.isEmpty ? 'hidden' : v));
+      } else if (type == 'checkbox' || type == 'radio') {
+        if (i.attributes.containsKey('checked')) fields.add(MapEntry(name, v.isEmpty ? 'on' : v));
+      } else {
+        fields.add(MapEntry(name, v));
+      }
+    }
+    final r = await _http.postFields('/me/settings', fields);
+    if (!r.ok) throw SiteException('Не получилось сохранить (${r.status}).');
+  }
+
+  // ─────────────── оплата ───────────────
+
+  /// Начать оплату, как кнопка с data-pay на сайте: ответ login | why/go | go | token.
+  static Future<Map<String, dynamic>> payStart(String url, {Map<String, String> form = const {}}) async {
+    final res = await _http.post(url, form);
+    if (res.status == 403) throw SiteException('Сайт не принял запрос. Обновите приложение.');
+    return res.json;
+  }
+
+  static Future<String> payState(String token) async {
+    final res = await _http.get('/pay/state/$token', json: true);
+    return '${res.json['status'] ?? 'wait'}';
+  }
+}
+
+class NeedLogin implements Exception {}
+
+class TelegramLogin {
+  TelegramLogin(this.token, this.code, this.link);
+  final String token;
+  final String code;
+  final String link;
+}
+
+/// Кто вошёл, сколько непрочитанных, что в избранном.
+class Session extends ChangeNotifier {
+  Session._();
+  static final Session instance = Session._();
+
+  Me? me;
+  bool loaded = false;
+  int unread = 0;
+  final Set<String> favs = {};
+  Timer? _poll;
+
+  bool get loggedIn => me != null;
+
+  Future<void> init() async {
+    final prefs = await SharedPreferences.getInstance();
+    favs.addAll(prefs.getStringList('favs') ?? const []);
+    await refresh();
+    _poll ??= Timer.periodic(const Duration(seconds: 45), (_) => refreshUnread());
+  }
+
+  Future<void> refresh() async {
+    try {
+      me = await NamoApi.me();
+    } catch (_) {
+      // нет связи — оставляем прежнее состояние
+    }
+    loaded = true;
+    notifyListeners();
+    await refreshUnread();
+    if (me?.isBrand == true) {
+      try {
+        final server = await NamoApi.favIds();
+        if (server.isNotEmpty) {
+          favs.addAll(server);
+          await _saveFavs();
+          notifyListeners();
+        }
+      } catch (_) {}
+    }
+  }
+
+  Future<void> refreshUnread() async {
+    if (me == null) {
+      if (unread != 0) {
+        unread = 0;
+        notifyListeners();
+      }
+      return;
+    }
+    try {
+      final rows = await NamoApi.chats();
+      final n = rows.fold<int>(0, (s, r) => s + r.unread);
+      if (n != unread) {
+        unread = n;
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  bool isFav(String id) => favs.contains(id);
+
+  Future<void> toggleFav(String id) async {
+    final on = !favs.contains(id);
+    on ? favs.add(id) : favs.remove(id);
+    notifyListeners();
+    await _saveFavs();
+    if (me?.isBrand == true) {
+      try {
+        await NamoApi.favToggle(id, on);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _saveFavs() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('favs', favs.toList());
+  }
+}

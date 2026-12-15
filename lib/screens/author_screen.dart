@@ -1,0 +1,671 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:video_player/video_player.dart';
+
+import '../api/models.dart';
+import '../api/namo_api.dart';
+import '../api/site_http.dart';
+import '../config.dart';
+import '../nav.dart';
+import '../pay/pay_flow.dart';
+import '../ui/author_tile.dart';
+import '../ui/kit.dart';
+
+/// Анкета автора: фото сверху, параметры, портфолио, что проверено, похожие
+/// и «Связаться» внизу (с оплатой разговора, как на сайте).
+class AuthorScreen extends StatefulWidget {
+  const AuthorScreen({super.key, required this.id, this.preview});
+
+  final String id;
+
+  /// Карточка из списка — показываем её фото, пока грузится анкета.
+  final AuthorCard? preview;
+
+  @override
+  State<AuthorScreen> createState() => _AuthorScreenState();
+}
+
+class _AuthorScreenState extends State<AuthorScreen> {
+  AuthorProfile? _p;
+  String? _error;
+  int _photo = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final p = await NamoApi.profile(widget.id);
+      if (mounted) setState(() => _p = p);
+    } on SiteException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  String get _url => SiteHttp.instance.resolve('/p/${_p?.id ?? widget.id}').toString();
+
+  void _share() {
+    final name = _p?.name ?? widget.preview?.name ?? 'Автор';
+    SharePlus.instance.share(ShareParams(text: '$name — NAMO\n$_url', subject: '$name — NAMO'));
+  }
+
+  void _openMedia(int i) {
+    final p = _p;
+    if (p == null || i >= p.media.length) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => _MediaViewer(media: p.media, start: i, title: p.name),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = _p;
+    final top = MediaQuery.of(context).padding.top;
+    final heroH = MediaQuery.of(context).size.height * .56;
+    final media = p?.media ?? [if (widget.preview != null) MediaItem(image: widget.preview!.tallPhoto)];
+    final id = p?.id ?? widget.id;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: Ui.darkBars.copyWith(
+        systemNavigationBarColor: Brand.studio,
+        systemNavigationBarIconBrightness: Brightness.dark,
+      ),
+      child: Scaffold(
+        backgroundColor: Brand.studio,
+        body: Stack(
+          children: [
+            CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: heroH,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ColoredBox(
+                          color: Brand.ink,
+                          child: media.isEmpty
+                              ? const SizedBox()
+                              : PageView.builder(
+                                  itemCount: media.length,
+                                  onPageChanged: (i) => setState(() => _photo = i),
+                                  itemBuilder: (context, i) {
+                                    final m = media[i];
+                                    final img = NetImage(
+                                      m.image,
+                                      placeholder: initials(p?.name ?? ''),
+                                      alignment: const Alignment(0, -.3),
+                                    );
+                                    return GestureDetector(
+                                      onTap: () => _openMedia(i),
+                                      child: Stack(
+                                        fit: StackFit.expand,
+                                        children: [
+                                          i == 0 ? Hero(tag: 'author-$id', child: img) : img,
+                                          if (m.isVideo)
+                                            const Center(
+                                              child: Icon(
+                                                Icons.play_circle_fill_rounded,
+                                                color: Colors.white,
+                                                size: 64,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                ),
+                        ),
+                        if (media.length > 1)
+                          Positioned(
+                            right: 16,
+                            bottom: 40,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: const Color(0x99000000),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                '${_photo + 1} из ${media.length}',
+                                style: BrandText.body(size: 13, weight: 600, color: Colors.white),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: Transform.translate(
+                    offset: const Offset(0, -24),
+                    child: Container(
+                      decoration: const BoxDecoration(
+                        color: Brand.studio,
+                        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                      ),
+                      padding: const EdgeInsets.fromLTRB(Ui.pad, 26, Ui.pad, 0),
+                      child: p == null
+                          ? _Placeholder(preview: widget.preview, error: _error, onRetry: _load)
+                          : _Body(p: p, onMedia: _openMedia),
+                    ),
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 110)),
+              ],
+            ),
+            Positioned(
+              left: 16,
+              right: 16,
+              top: top + 8,
+              child: Row(
+                children: [
+                  GlassButton(
+                    icon: Icons.arrow_back_ios_new_rounded,
+                    tooltip: 'Назад',
+                    onTap: () => Navigator.of(context).maybePop(),
+                  ),
+                  const Spacer(),
+                  GlassButton(icon: Icons.ios_share_rounded, tooltip: 'Поделиться', onTap: _share),
+                  const SizedBox(width: 10),
+                  ListenableBuilder(
+                    listenable: Session.instance,
+                    builder: (context, _) => GlassButton(
+                      icon: Session.instance.isFav(id) ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                      active: Session.instance.isFav(id),
+                      tooltip: 'Сохранить',
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        Session.instance.toggleFav(id);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (p?.contact != null) Positioned(left: 0, right: 0, bottom: 0, child: _ContactBar(p: p!)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Placeholder extends StatelessWidget {
+  const _Placeholder({required this.preview, required this.error, required this.onRetry});
+  final AuthorCard? preview;
+  final String? error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (preview != null) ...[
+          Text(preview!.name, style: BrandText.display(size: 30, weight: 900)),
+          const SizedBox(height: 4),
+          Text(preview!.line, style: BrandText.body(size: 17)),
+        ],
+        const SizedBox(height: 40),
+        if (error != null) ErrorView(message: error!, onRetry: onRetry) else const Loading(),
+      ],
+    );
+  }
+}
+
+class _Body extends StatelessWidget {
+  const _Body({required this.p, required this.onMedia});
+  final AuthorProfile p;
+  final ValueChanged<int> onMedia;
+
+  static const _divider = Divider(height: 1, thickness: 1, color: Brand.line);
+
+  @override
+  Widget build(BuildContext context) {
+    final terms = p.specValue('Условия') ?? '';
+    // Короткие значения — цифрами в ряд (возраст, рост, аудитория…), длинные — строками.
+    final cells = <SpecItem>[...p.keyStats];
+    final rows = <SpecItem>[];
+    for (final s in p.otherSpec) {
+      (s.value.length <= 18 ? cells : rows).add(s);
+    }
+    if (cells.length < 4 && terms.isNotEmpty && terms.length <= 18 && p.keyStats.isEmpty) {
+      cells.add(SpecItem('Условия', terms));
+    }
+    final isBlogger = p.sub.toLowerCase().startsWith('блогер');
+    final photos = [
+      for (var i = 0; i < p.media.length; i++)
+        if (!p.media[i].isVideo) i,
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(p.name, style: BrandText.display(size: 30, weight: 900)),
+        const SizedBox(height: 4),
+        Text(p.sub, style: BrandText.body(size: 17)),
+        if (p.isVerified || p.badges.any((b) => b.toUpperCase() == 'ТОП')) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 10,
+            children: [
+              if (p.isVerified)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.check_rounded, size: 18, color: Ui.green),
+                    const SizedBox(width: 4),
+                    Text('Проверено', style: BrandText.body(size: 15, weight: 700, color: Ui.green)),
+                  ],
+                ),
+              if (p.badges.any((b) => b.toUpperCase() == 'ТОП')) const Tag('ТОП', color: Colors.white, bg: Brand.red),
+            ],
+          ),
+        ],
+        if (cells.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _divider,
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Wrap(
+              runSpacing: 14,
+              children: [
+                for (final c in cells)
+                  FractionallySizedBox(
+                    widthFactor: cells.length >= 4 ? .25 : 1 / cells.length.clamp(1, 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          c.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: BrandText.body(size: 14, color: Brand.ink3),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(c.value, maxLines: 2, style: BrandText.display(size: 20, weight: 800)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          _divider,
+        ],
+        for (final r in rows) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(r.label, style: BrandText.body(size: 14, color: Brand.ink3)),
+                const SizedBox(height: 2),
+                Text(r.value, style: BrandText.body(size: 16, color: Brand.ink, weight: 600)),
+              ],
+            ),
+          ),
+          _divider,
+        ],
+        if (p.about.isNotEmpty) ...[const SectionTitle('О себе'), Text(p.about, style: BrandText.body(size: 16))],
+        if (photos.length > 1) ...[
+          SectionTitle(isBlogger ? 'Работы' : 'Портфолио'),
+          _Portfolio(p: p, indexes: photos, onTap: onMedia),
+        ],
+        for (final f in p.facts) ...[
+          SectionTitle(f.title),
+          if (f.rows.isNotEmpty)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final r in f.rows)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    decoration: BoxDecoration(color: Brand.sheet, borderRadius: BorderRadius.circular(10)),
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '${r.label}  ',
+                            style: BrandText.body(size: 14, color: Brand.ink3),
+                          ),
+                          TextSpan(
+                            text: r.value,
+                            style: BrandText.body(size: 15, weight: 700, color: Brand.ink),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            )
+          else if (f.text.isNotEmpty)
+            Text(f.text, style: BrandText.body(size: 15)),
+        ],
+        if (terms.isNotEmpty) ...[
+          const SectionTitle('Условия'),
+          Text(_termsText(terms), style: BrandText.body(size: 16)),
+        ],
+        if (p.trust.isNotEmpty) ...[
+          const SectionTitle('Что проверено'),
+          Container(
+            decoration: BoxDecoration(color: Ui.greenSoft, borderRadius: BorderRadius.circular(Ui.radius)),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
+            child: Column(
+              children: [
+                for (final t in p.trust)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2),
+                          child: Icon(Icons.verified_user_outlined, size: 20, color: Ui.green),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(t.title, style: BrandText.body(size: 16, weight: 700, color: Ui.green)),
+                              if (t.text.isNotEmpty) Text(t.text, style: BrandText.body(size: 14, color: Ui.green)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        if (p.similar.isNotEmpty) ...[
+          const SectionTitle('Похожие авторы'),
+          SizedBox(
+            height: 210,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: p.similar.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (context, i) =>
+                  SizedBox(width: 118, child: AuthorTile(card: p.similar[i], aspect: .8, compact: true)),
+            ),
+          ),
+        ],
+        if (p.note.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Text(p.note, style: BrandText.body(size: 14, color: Brand.ink3)),
+        ],
+        if (p.reportUrl != null)
+          Center(
+            child: TextButton(
+              onPressed: () => Nav.open(context, p.reportUrl!),
+              child: Text(
+                'Пожаловаться на анкету',
+                style: BrandText.body(size: 14, color: Brand.ink3).copyWith(decoration: TextDecoration.underline),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  static String _termsText(String t) {
+    final l = t.toLowerCase();
+    if (l.contains('оплат') && l.contains('бартер')) return 'Работает за оплату или по бартеру. Сумму называет в чате.';
+    if (l.contains('бартер')) return 'Работает по бартеру.';
+    if (l.contains('оплат')) return 'Работает за оплату. Сумму называет в чате.';
+    return t;
+  }
+}
+
+class _Portfolio extends StatelessWidget {
+  const _Portfolio({required this.p, required this.indexes, required this.onTap});
+  final AuthorProfile p;
+  final List<int> indexes;
+  final ValueChanged<int> onTap;
+
+  Widget _img(int i) => GestureDetector(
+    onTap: () => onTap(i),
+    child: ClipRRect(borderRadius: BorderRadius.circular(Ui.radius), child: NetImage(p.media[i].image)),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = indexes.take(5).toList();
+    return Column(
+      children: [
+        SizedBox(
+          height: 280,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(flex: 3, child: _img(shown[0])),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: _img(shown[1])),
+                    if (shown.length > 2) ...[const SizedBox(height: 10), Expanded(child: _img(shown[2]))],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (shown.length > 3) ...[
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 150,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var k = 3; k < shown.length; k++) ...[
+                  if (k > 3) const SizedBox(width: 10),
+                  Expanded(child: _img(shown[k])),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ContactBar extends StatelessWidget {
+  const _ContactBar({required this.p});
+  final AuthorProfile p;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = p.contact!;
+    return Container(
+      decoration: const BoxDecoration(
+        color: Brand.studio,
+        border: Border(top: BorderSide(color: Brand.line)),
+      ),
+      padding: const EdgeInsets.fromLTRB(Ui.pad, 12, Ui.pad, 12),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: [
+            if (c.amount > 0) ...[
+              Expanded(
+                flex: 4,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${c.amount} сомони', style: BrandText.display(size: 20, weight: 800)),
+                    Text('за разговор', style: BrandText.body(size: 14, color: Brand.ink3)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+            ],
+            Expanded(flex: 5, child: Btn('Связаться', onPressed: () => PayFlow.start(context, c))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Фото и видео анкеты на весь экран.
+class _MediaViewer extends StatefulWidget {
+  const _MediaViewer({required this.media, required this.start, required this.title});
+  final List<MediaItem> media;
+  final int start;
+  final String title;
+
+  @override
+  State<_MediaViewer> createState() => _MediaViewerState();
+}
+
+class _MediaViewerState extends State<_MediaViewer> {
+  late final _pc = PageController(initialPage: widget.start);
+  late int _i = widget.start;
+
+  @override
+  void dispose() {
+    _pc.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: Ui.darkBars,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          children: [
+            PageView.builder(
+              controller: _pc,
+              itemCount: widget.media.length,
+              onPageChanged: (i) => setState(() => _i = i),
+              itemBuilder: (context, i) {
+                final m = widget.media[i];
+                if (m.isVideo) return _Video(url: m.video!, poster: m.image);
+                return InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 4,
+                  child: Center(child: NetImage(m.full ?? m.image, fit: BoxFit.contain)),
+                );
+              },
+            ),
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    GlassButton(
+                      icon: Icons.close_rounded,
+                      tooltip: 'Закрыть',
+                      onTap: () => Navigator.of(context).pop(),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${_i + 1} из ${widget.media.length}',
+                      style: BrandText.body(size: 15, weight: 600, color: Colors.white),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Video extends StatefulWidget {
+  const _Video({required this.url, required this.poster});
+  final String url;
+  final String poster;
+
+  @override
+  State<_Video> createState() => _VideoState();
+}
+
+class _VideoState extends State<_Video> {
+  VideoPlayerController? _c;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final c = VideoPlayerController.networkUrl(
+      SiteHttp.instance.resolve(widget.url),
+      httpHeaders: {'User-Agent': SiteHttp.instance.userAgent},
+    );
+    _c = c;
+    c
+        .initialize()
+        .then((_) {
+          if (!mounted) return;
+          setState(() {});
+          c
+            ..setLooping(true)
+            ..play();
+        })
+        .catchError((_) {
+          if (mounted) setState(() => _failed = true);
+        });
+  }
+
+  @override
+  void dispose() {
+    _c?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _c;
+    if (_failed) {
+      return Center(
+        child: Text('Видео не загрузилось', style: BrandText.body(size: 16, color: Colors.white)),
+      );
+    }
+    if (c == null || !c.value.isInitialized) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          NetImage(widget.poster, fit: BoxFit.contain),
+          const Loading(color: Colors.white),
+        ],
+      );
+    }
+    return GestureDetector(
+      onTap: () => setState(() => c.value.isPlaying ? c.pause() : c.play()),
+      child: Center(
+        child: AspectRatio(
+          aspectRatio: c.value.aspectRatio,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              VideoPlayer(c),
+              if (!c.value.isPlaying) const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 72),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

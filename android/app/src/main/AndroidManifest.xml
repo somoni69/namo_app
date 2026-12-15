@@ -44,18 +44,6 @@
             </intent-filter>
         </activity>
 
-        <!-- flutter_inappwebview: FileProvider for camera capture in <input type="file">.
-             Not declared by the plugin itself; provider_paths.xml comes from the plugin. -->
-        <provider
-            android:name="com.pichillilorenzo.flutter_inappwebview_android.InAppWebViewFileProvider"
-            android:authorities="${applicationId}.flutter_inappwebview_android.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/provider_paths"/>
-        </provider>
-
         <!-- Push (FCM): значок в строке состояния (без него Android рисует белый квадрат),
              красный акцент и канал «Уведомления NAMO» (создаётся в MainActivity). -->
         <meta-data

@@ -1,6 +1,6 @@
 import '../config.dart';
 
-enum LinkTarget { inApp, external, block }
+enum LinkTarget { inApp, external }
 
 /// Решает, где открыть адрес: в WebView или во внешнем приложении.
 abstract final class LinkPolicy {
@@ -13,9 +13,9 @@ abstract final class LinkPolicy {
     if (!_webSchemes.contains(scheme)) return LinkTarget.external; // tg:, mailto:, tel:, intent: …
 
     final host = uri.host.toLowerCase();
-    // Оплата не открывается ни в приложении, ни во внешнем браузере:
-    // уводить пользователя платить в другое место магазины тоже запрещают.
-    if (AppConfig.hidePaidFeatures && isPayment(uri)) return LinkTarget.block;
+    // Оплата (/pay/… и SmartPay) — как на сайте в приложении: на весь экран
+    // внутри приложения, чтобы после SmartPay вернуться на /pay/done с сессией.
+    if (isPayment(uri)) return LinkTarget.inApp;
     if (isTelegramHost(host)) return LinkTarget.external;
     if (AppConfig.internalHosts.contains(host)) return LinkTarget.inApp;
     if (isInstagramAuth(uri)) return LinkTarget.inApp;

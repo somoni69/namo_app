@@ -5,8 +5,8 @@ import 'dart:io';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import '../api/cookie_store.dart';
 import '../config.dart';
 import '../web/link_policy.dart';
 
@@ -131,14 +131,7 @@ class PushService {
     }
     _syncing = true;
     try {
-      final cookies = await CookieManager.instance().getCookies(
-        url: WebUri.uri(AppConfig.baseUri),
-      );
-      final tbCookie = cookies.cast<Cookie?>().firstWhere(
-        (c) => c?.name == 'tb' && (c?.value?.toString().isNotEmpty ?? false),
-        orElse: () => null,
-      );
-      final sessionValue = tbCookie?.value?.toString();
+      final sessionValue = await CookieStore.instance.value('tb');
 
       if (sessionValue == null || sessionValue.isEmpty) {
         if (_registeredToken != null) {
@@ -170,9 +163,7 @@ class PushService {
         return;
       }
 
-      final cookieHeader = cookies
-          .map((c) => '${c.name}=${c.value}')
-          .join('; ');
+      final cookieHeader = await CookieStore.instance.header();
       final ok = await _postJson('/me/push/register', {
         'token': token,
         'platform': Platform.isIOS ? 'ios' : 'android',
@@ -244,7 +235,6 @@ class PushService {
       return null;
     }
     if (!LinkPolicy.isInternal(parsed)) return null;
-    if (LinkPolicy.classify(parsed) == LinkTarget.block) return null;
 
     return parsed.replace(scheme: 'https', host: AppConfig.baseUri.host);
   }

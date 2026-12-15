@@ -1,0 +1,529 @@
+/// Данные сайта NAMO, которые показывают нативные экраны.
+library;
+
+/// Карточка автора в каталоге, ленте и «Похожих авторах».
+class AuthorCard {
+  AuthorCard({
+    required this.id,
+    required this.name,
+    required this.line,
+    required this.extra,
+    required this.terms,
+    required this.photo,
+    required this.badges,
+    this.hasVideo = false,
+  });
+
+  final String id;
+  final String name;
+
+  /// «Модель, Худжанд».
+  final String line;
+
+  /// Дополнительные строки: «рост 176 см».
+  final List<String> extra;
+
+  /// «Оплата или бартер».
+  final String terms;
+
+  /// Квадратная обложка карточки `(/img/<id>/0.jpg?…&w=560&sq=1).`
+  final String photo;
+  final List<String> badges;
+  final bool hasVideo;
+
+  bool get isTop => badges.any((b) => b.toUpperCase() == 'ТОП');
+  bool get isVerified => badges.any((b) => b.toLowerCase().startsWith('провер'));
+
+  String get kindWord => line.split(',').first.trim();
+  String get city => line.contains(',') ? line.split(',').skip(1).join(',').trim() : '';
+
+  /// Обложка без квадратной обрезки, крупнее — для ленты на весь экран.
+  String get tallPhoto {
+    if (photo.isEmpty) return photo;
+    final u = Uri.parse(photo);
+    final q = Map<String, String>.from(u.queryParameters)
+      ..remove('sq')
+      ..['w'] = '1000';
+    return u.replace(queryParameters: q).toString();
+  }
+
+  /// «18 лет, рост 161. Оплата или бартер».
+  String get summary {
+    final parts = [...extra.map(_lowerFirst)];
+    final head = parts.join(', ');
+    if (head.isEmpty) return terms;
+    if (terms.isEmpty) return _upperFirst(head);
+    return '${_upperFirst(head)}. $terms';
+  }
+
+  static String _lowerFirst(String s) => s.isEmpty ? s : s[0].toLowerCase() + s.substring(1);
+  static String _upperFirst(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+}
+
+class CatalogPage {
+  CatalogPage(this.items, this.total, this.hasMore);
+  final List<AuthorCard> items;
+  final int total;
+  final bool hasMore;
+}
+
+/// Фото или видео в галерее анкеты.
+class MediaItem {
+  MediaItem({required this.image, this.full, this.video});
+  final String image;
+  final String? full;
+  final String? video;
+  bool get isVideo => video != null;
+}
+
+/// Строка «Параметры» анкеты: подпись и значение.
+class SpecItem {
+  SpecItem(this.label, this.value);
+  final String label;
+  final String value;
+}
+
+/// Блок под анкетой: «Портфолио», «Instagram», «Отзывы брендов»…
+class FactBlock {
+  FactBlock(this.title, {this.rows = const [], this.text = ''});
+  final String title;
+  final List<SpecItem> rows;
+  final String text;
+}
+
+class TrustItem {
+  TrustItem(this.title, this.text);
+  final String title;
+  final String text;
+}
+
+/// «Связаться»: куда идти и сколько стоит разговор.
+class ContactAction {
+  ContactAction({
+    required this.href,
+    this.payUrl,
+    this.payTitle = 'Оплата',
+    this.payDone = '',
+    this.amount = 0,
+    this.label = 'Связаться',
+    this.note = '',
+    this.form = const {},
+  });
+
+  /// Скрытые поля формы оплаты (например, sub — какая анкета идёт в ТОП).
+  final Map<String, String> form;
+
+  final String href;
+  final String? payUrl;
+  final String payTitle;
+  final String payDone;
+  final int amount;
+  final String label;
+  final String note;
+}
+
+class AuthorProfile {
+  AuthorProfile({
+    required this.id,
+    required this.name,
+    required this.sub,
+    required this.badges,
+    required this.media,
+    required this.spec,
+    required this.about,
+    required this.trust,
+    required this.facts,
+    required this.similar,
+    required this.contact,
+    required this.reportUrl,
+    required this.note,
+    required this.kindUrl,
+  });
+
+  final String id;
+  final String name;
+
+  /// «Модель, Турсунзаде».
+  final String sub;
+  final List<String> badges;
+  final List<MediaItem> media;
+  final List<SpecItem> spec;
+  final String about;
+  final List<TrustItem> trust;
+  final List<FactBlock> facts;
+  final List<AuthorCard> similar;
+  final ContactAction? contact;
+  final String? reportUrl;
+
+  /// «Анкету посмотрели 31 раз.»
+  final String note;
+  final String kindUrl;
+
+  bool get isVerified => badges.any((b) => b.toLowerCase().startsWith('провер'));
+
+  String? specValue(String label) {
+    for (final s in spec) {
+      if (s.label.toLowerCase() == label.toLowerCase()) return s.value;
+    }
+    return null;
+  }
+
+  /// Главные цифры для модели: возраст, рост, одежда, обувь.
+  List<SpecItem> get keyStats {
+    final out = <SpecItem>[];
+    final age = specValue('Возраст');
+    if (age != null) {
+      final m = RegExp(r'\d+').firstMatch(age);
+      out.add(SpecItem('Возраст', m?.group(0) ?? age));
+    }
+    final params = specValue('Параметры') ?? '';
+    final h = RegExp(r'[Рр]ост\D{0,3}(\d{2,3})').firstMatch(params);
+    if (h != null) out.add(SpecItem('Рост', h.group(1)!));
+    final cl = RegExp(r'одежд\S*\s+([A-Za-zА-Яа-я0-9]+(?:\s*[-–/]\s*[A-Za-zА-Яа-я0-9]+)?)').firstMatch(params);
+    if (cl != null) {
+      final size = cl.group(1)!.replaceAll(RegExp(r'\s*-\s*'), '–').toUpperCase();
+      out.add(SpecItem('Одежда', size.replaceAll('М', 'M').replaceAll('Х', 'X').replaceAll('Ь', '')));
+    }
+    final sh = RegExp(r'обув\S*\s+(\d{2}(?:[.,]\d)?)').firstMatch(params);
+    if (sh != null) out.add(SpecItem('Обувь', sh.group(1)!));
+    return out;
+  }
+
+  /// Остальные параметры (без «Условий»; «Параметры» — только если не разобраны в цифры).
+  List<SpecItem> get otherSpec {
+    final parsedParams = keyStats.any((s) => s.label != 'Возраст');
+    return spec
+        .where((s) => s.label != 'Условия' && s.label != 'Возраст' && !(s.label == 'Параметры' && parsedParams))
+        .toList();
+  }
+}
+
+/// Заявка бренда (/requests).
+class BrandRequest {
+  BrandRequest({
+    required this.id,
+    required this.brand,
+    required this.logo,
+    required this.initials,
+    required this.who,
+    required this.task,
+    required this.facts,
+    required this.badges,
+    required this.replyUrl,
+    required this.meta,
+  });
+
+  final String id;
+  final String brand;
+  final String? logo;
+  final String initials;
+
+  /// «Модели, девушки».
+  final String who;
+  final String task;
+  final List<SpecItem> facts;
+  final List<String> badges;
+  final String replyUrl;
+
+  /// «1 отзыв».
+  final String meta;
+
+  String get detailsUrl => '/b/$id';
+}
+
+/// Отклик автора на заявку (кабинет автора, «Мои отклики»).
+class MyReply {
+  MyReply({
+    required this.title,
+    required this.what,
+    required this.status,
+    required this.code,
+    required this.date,
+    required this.href,
+  });
+  final String title;
+  final String what;
+  final String status;
+  final String code;
+  final String date;
+  final String href;
+}
+
+/// Строка списка чатов.
+class ChatRow {
+  ChatRow({
+    required this.id,
+    required this.name,
+    required this.role,
+    required this.last,
+    required this.when,
+    required this.unread,
+    this.photo,
+  });
+
+  final int id;
+  final String name;
+
+  /// «автор» / «бренд», с пометкой «разговор завершён».
+  final String role;
+  final String last;
+  final String when;
+  final int unread;
+  final String? photo;
+}
+
+class ChatMessage {
+  ChatMessage({
+    required this.id,
+    required this.who,
+    required this.text,
+    required this.hm,
+    required this.day,
+    required this.dayName,
+    this.label = '',
+    this.photo = '',
+    this.video = '',
+    this.audio = '',
+    this.file = '',
+    this.lost = false,
+    this.masked = 0,
+  });
+
+  factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
+    id: (j['id'] as num?)?.toInt() ?? 0,
+    who: '${j['who'] ?? 'peer'}',
+    text: '${j['text'] ?? ''}',
+    hm: '${j['hm'] ?? ''}',
+    day: '${j['day'] ?? ''}',
+    dayName: '${j['day_name'] ?? ''}',
+    label: '${j['label'] ?? ''}',
+    photo: '${j['photo'] ?? ''}',
+    video: '${j['video'] ?? ''}',
+    audio: '${j['audio'] ?? ''}',
+    file: '${j['file'] ?? ''}',
+    lost: j['lost'] == true,
+    masked: (j['masked'] as num?)?.toInt() ?? 0,
+  );
+
+  final int id;
+
+  /// me | peer | namo | system
+  final String who;
+  final String text;
+  final String hm;
+  final String day;
+  final String dayName;
+  final String label;
+  final String photo;
+  final String video;
+  final String audio;
+  final String file;
+  final bool lost;
+  final int masked;
+
+  bool get mine => who == 'me';
+  bool get service => who == 'namo' || who == 'system';
+  String? get attachment {
+    for (final s in [photo, video, audio, file]) {
+      if (s.isNotEmpty) return s;
+    }
+    return null;
+  }
+}
+
+class ChatFeed {
+  ChatFeed({
+    required this.messages,
+    required this.status,
+    required this.read,
+    required this.deal,
+    required this.needPay,
+    required this.peerTyping,
+  });
+
+  final List<ChatMessage> messages;
+  final String status;
+  final int read;
+
+  /// none | sent | ask | agreed | review | rated | closed
+  final String deal;
+  final bool needPay;
+  final bool peerTyping;
+}
+
+/// Шапка открытого чата (со страницы `/me/chats/<id>).`
+class ChatHead {
+  ChatHead({required this.name, required this.role, this.photo, this.profileUrl, this.dealDay = ''});
+  final String name;
+  final String role;
+  final String? photo;
+  final String? profileUrl;
+  final String dealDay;
+}
+
+/// Пункт меню кабинета: подпись, подсказка и адрес.
+class CabinetLink {
+  CabinetLink(this.title, this.href, {this.hint = ''});
+  final String title;
+  final String href;
+  final String hint;
+}
+
+class Kpi {
+  Kpi(this.label, this.value, {this.hint = ''});
+  final String label;
+  final String value;
+  final String hint;
+}
+
+/// Кабинет вошедшего пользователя.
+class Me {
+  Me({
+    required this.role,
+    required this.name,
+    required this.status,
+    required this.statusCode,
+    required this.photo,
+    required this.profileUrl,
+    required this.kpis,
+    required this.tips,
+    required this.replies,
+    required this.payTop,
+    required this.hasProfile,
+  });
+
+  /// creator | brand | none (роль ещё не выбрана)
+  final String role;
+  final String name;
+  final String status;
+  final String statusCode;
+  final String? photo;
+
+  /// `/p/<id>` — своя анкета, если есть.
+  final String? profileUrl;
+  final List<Kpi> kpis;
+  final List<CabinetLink> tips;
+  final List<MyReply> replies;
+
+  /// Кнопка «Поднять в ТОП» (как на сайте, с оплатой).
+  final ContactAction? payTop;
+  final bool hasProfile;
+
+  bool get isBrand => role == 'brand';
+  bool get isCreator => role == 'creator';
+}
+
+/// Значения фильтров каталога (как в форме /catalog).
+class CatalogFilter {
+  const CatalogFilter({
+    this.kind = '',
+    this.q = '',
+    this.city = '',
+    this.gender = '',
+    this.fmt = '',
+    this.budget = '',
+    this.sort = '',
+    this.hMin = '',
+    this.hMax = '',
+    this.ageMin = '',
+    this.ageMax = '',
+    this.verified = false,
+    this.answers = false,
+    this.price = false,
+    this.top = false,
+  });
+
+  final String kind;
+  final String q;
+  final String city;
+  final String gender;
+  final String fmt;
+  final String budget;
+  final String sort;
+  final String hMin;
+  final String hMax;
+  final String ageMin;
+  final String ageMax;
+  final bool verified;
+  final bool answers;
+  final bool price;
+  final bool top;
+
+  CatalogFilter copyWith({
+    String? kind,
+    String? q,
+    String? city,
+    String? gender,
+    String? fmt,
+    String? budget,
+    String? sort,
+    String? hMin,
+    String? hMax,
+    String? ageMin,
+    String? ageMax,
+    bool? verified,
+    bool? answers,
+    bool? price,
+    bool? top,
+  }) => CatalogFilter(
+    kind: kind ?? this.kind,
+    q: q ?? this.q,
+    city: city ?? this.city,
+    gender: gender ?? this.gender,
+    fmt: fmt ?? this.fmt,
+    budget: budget ?? this.budget,
+    sort: sort ?? this.sort,
+    hMin: hMin ?? this.hMin,
+    hMax: hMax ?? this.hMax,
+    ageMin: ageMin ?? this.ageMin,
+    ageMax: ageMax ?? this.ageMax,
+    verified: verified ?? this.verified,
+    answers: answers ?? this.answers,
+    price: price ?? this.price,
+    top: top ?? this.top,
+  );
+
+  Map<String, String> toQuery() => {
+    if (kind.isNotEmpty) 'kind': kind,
+    if (q.trim().isNotEmpty) 'q': q.trim(),
+    if (city.isNotEmpty) 'city': city,
+    if (gender.isNotEmpty) 'g': gender,
+    if (fmt.isNotEmpty) 'fmt': fmt,
+    if (budget.isNotEmpty) 'budget': budget,
+    if (sort.isNotEmpty) 'sort': sort,
+    if (hMin.isNotEmpty) 'h_min': hMin,
+    if (hMax.isNotEmpty) 'h_max': hMax,
+    if (ageMin.isNotEmpty) 'age_min': ageMin,
+    if (ageMax.isNotEmpty) 'age_max': ageMax,
+    if (verified) 'verified': '1',
+    if (answers) 'answers': '1',
+    if (price) 'price': '1',
+    if (top) 'top': '1',
+  };
+
+  int get extraCount =>
+      [gender, budget, hMin, hMax, ageMin, ageMax].where((s) => s.isNotEmpty).length +
+      [verified, answers, price, top].where((b) => b).length;
+}
+
+/// Варианты фильтров со страницы каталога: категории, города, сортировки.
+class CatalogOptions {
+  CatalogOptions({required this.kinds, required this.cities, required this.sorts, required this.budgets});
+  final List<SpecItem> kinds; // label → value (kind)
+  final List<String> cities;
+  final List<SpecItem> sorts; // label → value
+  final List<SpecItem> budgets;
+
+  static final fallback = CatalogOptions(
+    kinds: [
+      SpecItem('Все', ''),
+      SpecItem('Модели', 'model'),
+      SpecItem('Блогеры', 'blogger'),
+      SpecItem('SMM-специалисты', 'smm'),
+      SpecItem('Ведущие, фотографы, визажисты', 'pro'),
+    ],
+    cities: const ['Душанбе', 'Худжанд', 'Турсунзаде'],
+    sorts: [SpecItem('По рейтингу NAMO', 'rating'), SpecItem('Новые', 'new'), SpecItem('Популярные', 'popular')],
+    budgets: const [],
+  );
+}
