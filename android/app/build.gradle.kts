@@ -58,9 +58,12 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
-            // Kept off on purpose: R8 can strip classes the WebView plugins reach via reflection.
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }
