@@ -7,10 +7,11 @@ import '../api/models.dart';
 import '../api/namo_api.dart';
 import '../api/site_http.dart' show SiteException;
 import '../config.dart';
+import '../nav.dart';
 import '../ui/author_tile.dart';
 import '../ui/kit.dart';
 
-/// Поиск: строка поиска, фильтры чипами и сетка авторов — каталог сайта.
+/// Поиск: строка поиска с кнопкой фильтров, промо-баннеры и сетка авторов — каталог сайта.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
 
@@ -121,37 +122,6 @@ class _SearchScreenState extends State<SearchScreen> {
     return empty;
   }
 
-  Future<void> _pickKind() async {
-    final v = await pickOne(
-      context,
-      title: 'Кого ищете',
-      options: [for (final k in _opts.kinds) (k.label, k.value)],
-      current: _f.kind,
-    );
-    if (v == null) return;
-    final model = v == 'model';
-    _set(
-      _f.copyWith(
-        kind: v,
-        hMin: model ? null : '',
-        hMax: model ? null : '',
-        sort: (_f.sort == 'followers' || _f.sort == 'reach' || _f.sort == 'views') && v != 'blogger' && v != ''
-            ? ''
-            : null,
-      ),
-    );
-  }
-
-  Future<void> _pickCity() async {
-    final v = await pickOne(
-      context,
-      title: 'Город',
-      options: [('Любой город', ''), for (final c in _opts.cities) (c, c)],
-      current: _f.city,
-    );
-    if (v != null) _set(_f.copyWith(city: v));
-  }
-
   Future<void> _pickSort() async {
     final v = await pickOne(
       context,
@@ -160,24 +130,6 @@ class _SearchScreenState extends State<SearchScreen> {
       current: _f.sort.isEmpty ? 'rating' : _f.sort,
     );
     if (v != null) _set(_f.copyWith(sort: v == 'rating' ? '' : v));
-  }
-
-  Future<void> _pickRange(
-    String title,
-    String unit,
-    String min,
-    String max,
-    CatalogFilter Function(String, String) apply,
-  ) async {
-    final r = await showModalBottomSheet<(String, String)>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: Brand.studio,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) => _RangeSheet(title: title, unit: unit, min: min, max: max),
-    );
-    if (r != null) _set(apply(r.$1, r.$2));
   }
 
   Future<void> _openFilters() async {
@@ -192,17 +144,12 @@ class _SearchScreenState extends State<SearchScreen> {
     if (f != null) _set(f);
   }
 
-  String _range(String a, String b, String unit) {
-    if (a.isEmpty && b.isEmpty) return '';
-    if (a.isNotEmpty && b.isNotEmpty) return '$a–$b';
-    return a.isNotEmpty ? 'от $a' : 'до $b';
-  }
+  /// Сколько фильтров выбрано сверх обычного (модели, любой город и условия) — число на кнопке фильтров.
+  int get _filterCount =>
+      _f.extraCount + (_f.city.isNotEmpty ? 1 : 0) + (_f.fmt.isNotEmpty ? 1 : 0) + (_f.kind != 'model' ? 1 : 0);
 
   @override
   Widget build(BuildContext context) {
-    final isModel = _f.kind == 'model';
-    final height = _range(_f.hMin, _f.hMax, 'см');
-    final age = _range(_f.ageMin, _f.ageMax, '');
     return ColoredBox(
       color: Brand.studio,
       child: SafeArea(
@@ -214,10 +161,9 @@ class _SearchScreenState extends State<SearchScreen> {
             controller: _scroll,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             slivers: [
-              const SliverToBoxAdapter(child: PageTitle('Поиск')),
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: Ui.pad),
+                  padding: const EdgeInsets.fromLTRB(Ui.pad, 12, Ui.pad, 0),
                   child: TextField(
                     controller: _q,
                     onChanged: _onQuery,
@@ -234,9 +180,9 @@ class _SearchScreenState extends State<SearchScreen> {
                         tooltip: 'Все фильтры',
                         onPressed: _openFilters,
                         icon: Badge(
-                          isLabelVisible: _f.extraCount > 0,
+                          isLabelVisible: _filterCount > 0,
                           backgroundColor: Brand.red,
-                          label: Text('${_f.extraCount}'),
+                          label: Text('$_filterCount'),
                           child: const Icon(Icons.tune_rounded, color: Brand.ink),
                         ),
                       ),
@@ -254,63 +200,8 @@ class _SearchScreenState extends State<SearchScreen> {
                   ),
                 ),
               ),
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 64,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(Ui.pad, 14, Ui.pad, 8),
-                    children: [
-                      Pill(
-                        _label(_opts.kinds, _f.kind, 'Все'),
-                        selected: _f.kind.isNotEmpty,
-                        onTap: _pickKind,
-                        trailing: Icons.expand_more_rounded,
-                      ),
-                      const SizedBox(width: 8),
-                      Pill(_f.city.isEmpty ? 'Город' : _f.city, selected: _f.city.isNotEmpty, onTap: _pickCity),
-                      const SizedBox(width: 8),
-                      Pill(
-                        'Бартер',
-                        selected: _f.fmt == 'barter',
-                        onTap: () => _set(_f.copyWith(fmt: _f.fmt == 'barter' ? '' : 'barter')),
-                      ),
-                      const SizedBox(width: 8),
-                      Pill(
-                        'Оплата',
-                        selected: _f.fmt == 'paid',
-                        onTap: () => _set(_f.copyWith(fmt: _f.fmt == 'paid' ? '' : 'paid')),
-                      ),
-                      if (isModel) ...[
-                        const SizedBox(width: 8),
-                        Pill(
-                          height.isEmpty ? 'Рост' : 'Рост $height',
-                          selected: height.isNotEmpty,
-                          onTap: () =>
-                              _pickRange('Рост, см', 'см', _f.hMin, _f.hMax, (a, b) => _f.copyWith(hMin: a, hMax: b)),
-                        ),
-                      ],
-                      const SizedBox(width: 8),
-                      Pill(
-                        age.isEmpty ? 'Возраст' : 'Возраст $age',
-                        selected: age.isNotEmpty,
-                        onTap: () => _pickRange(
-                          'Возраст',
-                          'лет',
-                          _f.ageMin,
-                          _f.ageMax,
-                          (a, b) => _f.copyWith(ageMin: a, ageMax: b),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Pill(
-                        'Проверено',
-                        selected: _f.verified,
-                        onTap: () => _set(_f.copyWith(verified: !_f.verified)),
-                      ),
-                    ],
-                  ),
-                ),
+              const SliverToBoxAdapter(
+                child: Padding(padding: EdgeInsets.only(top: 14), child: _PromoBanners()),
               ),
               SliverToBoxAdapter(
                 child: Padding(
@@ -431,75 +322,6 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 }
 
-class _RangeSheet extends StatefulWidget {
-  const _RangeSheet({required this.title, required this.unit, required this.min, required this.max});
-  final String title;
-  final String unit;
-  final String min;
-  final String max;
-
-  @override
-  State<_RangeSheet> createState() => _RangeSheetState();
-}
-
-class _RangeSheetState extends State<_RangeSheet> {
-  late final _a = TextEditingController(text: widget.min);
-  late final _b = TextEditingController(text: widget.max);
-
-  @override
-  void dispose() {
-    _a.dispose();
-    _b.dispose();
-    super.dispose();
-  }
-
-  Widget _field(TextEditingController c, String hint) => Expanded(
-    child: TextField(
-      controller: c,
-      keyboardType: TextInputType.number,
-      inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
-      style: BrandText.body(size: 17, color: Brand.ink, weight: 600),
-      decoration: InputDecoration(
-        hintText: hint,
-        suffixText: widget.unit,
-        filled: true,
-        fillColor: Brand.sheet,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(Ui.radius), borderSide: BorderSide.none),
-      ),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(Ui.pad, 0, Ui.pad, MediaQuery.of(context).viewInsets.bottom + Ui.pad),
-      child: SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(widget.title, style: BrandText.display(size: 20, weight: 800)),
-            const SizedBox(height: 16),
-            Row(children: [_field(_a, 'от'), const SizedBox(width: 12), _field(_b, 'до')]),
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                Expanded(
-                  child: Btn('Сбросить', kind: BtnKind.outline, onPressed: () => Navigator.pop(context, ('', ''))),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Btn('Показать', onPressed: () => Navigator.pop(context, (_a.text.trim(), _b.text.trim()))),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Все фильтры каталога, как панель «Фильтры» на сайте.
 class _FilterSheet extends StatefulWidget {
   const _FilterSheet({required this.filter, required this.options});
@@ -512,6 +334,65 @@ class _FilterSheet extends StatefulWidget {
 
 class _FilterSheetState extends State<_FilterSheet> {
   late CatalogFilter f = widget.filter;
+  late final _hMin = TextEditingController(text: widget.filter.hMin);
+  late final _hMax = TextEditingController(text: widget.filter.hMax);
+  late final _ageMin = TextEditingController(text: widget.filter.ageMin);
+  late final _ageMax = TextEditingController(text: widget.filter.ageMax);
+
+  @override
+  void dispose() {
+    for (final c in [_hMin, _hMax, _ageMin, _ageMax]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Widget _rangeField(TextEditingController c, String hint, String unit) => Expanded(
+    child: TextField(
+      controller: c,
+      keyboardType: TextInputType.number,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
+      style: BrandText.body(size: 17, color: Brand.ink, weight: 600),
+      decoration: InputDecoration(
+        hintText: hint,
+        suffixText: unit,
+        filled: true,
+        fillColor: Brand.sheet,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(Ui.radius), borderSide: BorderSide.none),
+      ),
+    ),
+  );
+
+  Widget _range(String title, TextEditingController a, TextEditingController b, String unit) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(top: 18, bottom: 10),
+        child: Text(title, style: BrandText.display(size: 16, weight: 800)),
+      ),
+      Row(children: [_rangeField(a, 'от', unit), const SizedBox(width: 12), _rangeField(b, 'до', unit)]),
+    ],
+  );
+
+  /// Что показать: поля «от/до» в фильтр; у не-моделей роста нет, а сортировки по подписчикам — только у блогеров.
+  CatalogFilter _result() {
+    final model = f.kind == 'model';
+    final bloggerSort = f.sort == 'followers' || f.sort == 'reach' || f.sort == 'views';
+    return f.copyWith(
+      hMin: model ? _hMin.text.trim() : '',
+      hMax: model ? _hMax.text.trim() : '',
+      ageMin: _ageMin.text.trim(),
+      ageMax: _ageMax.text.trim(),
+      sort: bloggerSort && f.kind != 'blogger' && f.kind != '' ? '' : null,
+    );
+  }
+
+  void _reset() {
+    for (final c in [_hMin, _hMax, _ageMin, _ageMax]) {
+      c.clear();
+    }
+    setState(() => f = CatalogFilter(q: f.q));
+  }
 
   Widget _group(String title, List<(String, String)> opts, String value, CatalogFilter Function(String) set) {
     return Column(
@@ -544,75 +425,213 @@ class _FilterSheetState extends State<_FilterSheet> {
   @override
   Widget build(BuildContext context) {
     final o = widget.options;
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .85),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                padding: const EdgeInsets.symmetric(horizontal: Ui.pad),
-                children: [
-                  Text('Фильтры', style: BrandText.display(size: 24, weight: 900)),
-                  _group(
-                    'Категория',
-                    [for (final k in o.kinds) (k.label, k.value)],
-                    f.kind,
-                    (v) => f.copyWith(kind: v),
-                  ),
-                  _group(
-                    'Пол',
-                    const [('Неважно', ''), ('Девушки', 'f'), ('Парни', 'm')],
-                    f.gender,
-                    (v) => f.copyWith(gender: v),
-                  ),
-                  _group(
-                    'Город',
-                    [('Любой', ''), for (final c in o.cities) (c, c)],
-                    f.city,
-                    (v) => f.copyWith(city: v),
-                  ),
-                  _group(
-                    'Условия',
-                    const [('Любые', ''), ('Бартер', 'barter'), ('Оплата', 'paid')],
-                    f.fmt,
-                    (v) => f.copyWith(fmt: v),
-                  ),
-                  if (o.budgets.isNotEmpty)
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .85),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.symmetric(horizontal: Ui.pad),
+                  children: [
+                    Text('Фильтры', style: BrandText.display(size: 24, weight: 900)),
                     _group(
-                      'Бюджет',
-                      [('Любой', ''), for (final b in o.budgets) (b.label, b.value)],
-                      f.budget,
-                      (v) => f.copyWith(budget: v),
+                      'Категория',
+                      [for (final k in o.kinds) (k.label, k.value)],
+                      f.kind,
+                      (v) => f.copyWith(kind: v),
                     ),
-                  const SizedBox(height: 10),
-                  _tick('Указана цена', f.price, (v) => f.copyWith(price: v)),
-                  _tick('Статистика подтверждена', f.verified, (v) => f.copyWith(verified: v)),
-                  _tick('Отвечает брендам', f.answers, (v) => f.copyWith(answers: v)),
-                  _tick('Только ТОП', f.top, (v) => f.copyWith(top: v)),
-                  const SizedBox(height: 12),
-                ],
+                    _group(
+                      'Пол',
+                      const [('Неважно', ''), ('Девушки', 'f'), ('Парни', 'm')],
+                      f.gender,
+                      (v) => f.copyWith(gender: v),
+                    ),
+                    _group(
+                      'Город',
+                      [('Любой', ''), for (final c in o.cities) (c, c)],
+                      f.city,
+                      (v) => f.copyWith(city: v),
+                    ),
+                    _group(
+                      'Условия',
+                      const [('Любые', ''), ('Бартер', 'barter'), ('Оплата', 'paid')],
+                      f.fmt,
+                      (v) => f.copyWith(fmt: v),
+                    ),
+                    if (o.budgets.isNotEmpty)
+                      _group(
+                        'Бюджет',
+                        [('Любой', ''), for (final b in o.budgets) (b.label, b.value)],
+                        f.budget,
+                        (v) => f.copyWith(budget: v),
+                      ),
+                    if (f.kind == 'model') _range('Рост', _hMin, _hMax, 'см'),
+                    _range('Возраст', _ageMin, _ageMax, 'лет'),
+                    const SizedBox(height: 10),
+                    _tick('Указана цена', f.price, (v) => f.copyWith(price: v)),
+                    _tick('Статистика подтверждена', f.verified, (v) => f.copyWith(verified: v)),
+                    _tick('Отвечает брендам', f.answers, (v) => f.copyWith(answers: v)),
+                    _tick('Только ТОП', f.top, (v) => f.copyWith(top: v)),
+                    const SizedBox(height: 12),
+                  ],
+                ),
               ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Ui.pad, 8, Ui.pad, Ui.pad),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Btn('Сбросить', kind: BtnKind.outline, onPressed: _reset),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Btn('Показать', onPressed: () => Navigator.pop(context, _result()))),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Промо-баннер над выдачей. Пока рекламы нет — заглушка «Здесь может быть ваше объявление»,
+/// по нажатию — поддержка, где можно договориться о рекламе. Слайды листаются сами каждые 5 секунд.
+class _PromoBanners extends StatefulWidget {
+  const _PromoBanners();
+
+  @override
+  State<_PromoBanners> createState() => _PromoBannersState();
+}
+
+class _Promo {
+  const _Promo(this.title, this.text, this.href);
+  final String title;
+  final String text;
+  final String href;
+}
+
+class _PromoBannersState extends State<_PromoBanners> {
+  static const _items = [
+    _Promo('Здесь может быть ваше объявление', 'Расскажите о бренде тысячам авторов NAMO', '/support'),
+  ];
+
+  final _page = PageController();
+  Timer? _auto;
+  int _at = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_items.length > 1) {
+      _auto = Timer.periodic(const Duration(seconds: 5), (_) {
+        if (!_page.hasClients) return;
+        _page.animateToPage(
+          (_at + 1) % _items.length,
+          duration: const Duration(milliseconds: 420),
+          curve: Curves.easeOutCubic,
+        );
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _auto?.cancel();
+    _page.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        SizedBox(
+          height: 132,
+          child: PageView.builder(
+            controller: _page,
+            itemCount: _items.length,
+            onPageChanged: (i) => setState(() => _at = i),
+            itemBuilder: (context, i) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Ui.pad),
+              child: _PromoCard(item: _items[i]),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Ui.pad, 8, Ui.pad, Ui.pad),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Btn(
-                      'Сбросить',
-                      kind: BtnKind.outline,
-                      onPressed: () => setState(() => f = CatalogFilter(q: f.q)),
+          ),
+        ),
+        if (_items.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var i = 0; i < _items.length; i++)
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: i == _at ? 18 : 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: i == _at ? Brand.ink : Brand.line,
+                      borderRadius: BorderRadius.circular(3),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(child: Btn('Показать', onPressed: () => Navigator.pop(context, f))),
-                ],
-              ),
+              ],
             ),
-          ],
+          ),
+      ],
+    );
+  }
+}
+
+class _PromoCard extends StatelessWidget {
+  const _PromoCard({required this.item});
+  final _Promo item;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Brand.ink,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => Nav.open(context, item.href),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Tag('Реклама', color: Colors.white, bg: Brand.red),
+                    const SizedBox(height: 10),
+                    Text(
+                      item.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: BrandText.display(size: 18, weight: 800, color: Colors.white),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      item.text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: BrandText.body(size: 13, color: const Color(0xB3FFFFFF)),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Icon(Icons.arrow_forward_rounded, color: Colors.white),
+            ],
+          ),
         ),
       ),
     );
