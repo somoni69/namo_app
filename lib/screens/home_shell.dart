@@ -197,12 +197,13 @@ class _BottomBar extends StatelessWidget {
   final int unread;
   final ValueChanged<int> onTap;
 
+  /// Иконки по смыслу вкладок: контур в покое, заливка у выбранной.
   static const _items = [
-    (Icons.crop_portrait_rounded, 'Лента'),
-    (Icons.search_rounded, 'Поиск'),
-    (Icons.description_outlined, 'Заявки'),
-    (Icons.chat_bubble_outline_rounded, 'Чат'),
-    (Icons.person_outline_rounded, 'Профиль'),
+    (Icons.amp_stories_outlined, Icons.amp_stories_rounded, 'Лента'), // листаемые анкеты авторов
+    (Icons.person_search_outlined, Icons.person_search_rounded, 'Поиск'), // поиск авторов в каталоге
+    (Icons.campaign_outlined, Icons.campaign_rounded, 'Заявки'), // объявления брендов
+    (Icons.forum_outlined, Icons.forum_rounded, 'Чат'), // переписка бренда и автора
+    (Icons.account_circle_outlined, Icons.account_circle_rounded, 'Профиль'),
   ];
 
   @override
@@ -224,8 +225,8 @@ class _BottomBar extends StatelessWidget {
               children: [
                 for (var i = 0; i < _items.length; i++)
                   _Tab(
-                    icon: _items[i].$1,
-                    label: _items[i].$2,
+                    icon: i == index ? _items[i].$2 : _items[i].$1,
+                    label: _items[i].$3,
                     selected: i == index,
                     dark: dark,
                     badge: i == 3 ? unread : 0,
