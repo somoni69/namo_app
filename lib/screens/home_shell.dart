@@ -201,7 +201,7 @@ class _BottomBar extends StatelessWidget {
   static const _items = [
     (Icons.amp_stories_outlined, Icons.amp_stories_rounded, 'Лента'), // листаемые анкеты авторов
     (Icons.person_search_outlined, Icons.person_search_rounded, 'Поиск'), // поиск авторов в каталоге
-    (Icons.campaign_outlined, Icons.campaign_rounded, 'Заявки'), // объявления брендов
+    (Icons.work_outline_rounded, Icons.work_rounded, 'Заявки'), // работа от брендов
     (Icons.forum_outlined, Icons.forum_rounded, 'Чат'), // переписка бренда и автора
     (Icons.account_circle_outlined, Icons.account_circle_rounded, 'Профиль'),
   ];
