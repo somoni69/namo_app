@@ -188,6 +188,7 @@ class _TabFade extends StatelessWidget {
   }
 }
 
+/// Нижнее меню «expanding label»: у вкладок только иконки, выбранная раскрывается в плашку с подписью.
 class _BottomBar extends StatelessWidget {
   const _BottomBar({required this.index, required this.dark, required this.unread, required this.onTap});
 
@@ -197,18 +198,16 @@ class _BottomBar extends StatelessWidget {
   final ValueChanged<int> onTap;
 
   static const _items = [
-    (Icons.crop_portrait_rounded, Icons.crop_portrait_rounded, 'Лента'),
-    (Icons.search_rounded, Icons.search_rounded, 'Поиск'),
-    (Icons.description_outlined, Icons.description_outlined, 'Заявки'),
-    (Icons.chat_bubble_outline_rounded, Icons.chat_bubble_outline_rounded, 'Чат'),
-    (Icons.person_outline_rounded, Icons.person_outline_rounded, 'Профиль'),
+    (Icons.crop_portrait_rounded, 'Лента'),
+    (Icons.search_rounded, 'Поиск'),
+    (Icons.description_outlined, 'Заявки'),
+    (Icons.chat_bubble_outline_rounded, 'Чат'),
+    (Icons.person_outline_rounded, 'Профиль'),
   ];
 
   @override
   Widget build(BuildContext context) {
     final bg = dark ? Brand.ink : Brand.studio;
-    final idle = dark ? const Color(0xFF8E8E93) : Brand.ink3;
-    final on = dark ? Colors.white : Brand.red;
     return Container(
       decoration: BoxDecoration(
         color: bg,
@@ -218,65 +217,129 @@ class _BottomBar extends StatelessWidget {
         top: false,
         child: SizedBox(
           height: 62,
-          child: Row(
-            children: [
-              for (var i = 0; i < _items.length; i++)
-                Expanded(
-                  child: Semantics(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                for (var i = 0; i < _items.length; i++)
+                  _Tab(
+                    icon: _items[i].$1,
+                    label: _items[i].$2,
                     selected: i == index,
-                    button: true,
-                    label: _items[i].$3 + (i == 3 && unread > 0 ? ', новых: $unread' : ''),
-                    excludeSemantics: true,
-                    child: InkResponse(
-                      onTap: () => onTap(i),
-                      radius: 36,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Icon(i == index ? _items[i].$2 : _items[i].$1, size: 26, color: i == index ? on : idle),
-                              if (i == 3 && unread > 0)
-                                Positioned(
-                                  right: -9,
-                                  top: -6,
-                                  child: Container(
-                                    constraints: const BoxConstraints(minWidth: 18),
-                                    height: 18,
-                                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                                    decoration: BoxDecoration(
-                                      color: Brand.red,
-                                      borderRadius: BorderRadius.circular(9),
-                                      border: Border.all(color: bg, width: 1.5),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      unread > 99 ? '99+' : '$unread',
-                                      style: BrandText.body(
-                                        size: 10.5,
-                                        weight: 800,
-                                        color: Colors.white,
-                                      ).copyWith(height: 1),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            _items[i].$3,
-                            style: BrandText.body(
-                              size: 12,
-                              weight: i == index ? 700 : 500,
-                              color: i == index ? on : idle,
-                            ).copyWith(height: 1.1),
-                          ),
-                        ],
+                    dark: dark,
+                    badge: i == 3 ? unread : 0,
+                    bg: bg,
+                    onTap: () => onTap(i),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Tab extends StatelessWidget {
+  const _Tab({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.dark,
+    required this.badge,
+    required this.bg,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final bool dark;
+  final int badge;
+  final Color bg;
+  final VoidCallback onTap;
+
+  static const _time = Duration(milliseconds: 280);
+
+  @override
+  Widget build(BuildContext context) {
+    final idle = dark ? const Color(0xFF8E8E93) : Brand.ink3;
+    final on = dark ? Colors.white : Brand.red;
+    final pill = dark ? const Color(0x24FFFFFF) : Ui.redSoft;
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: label + (badge > 0 ? ', новых: $badge' : ''),
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: _time,
+          curve: Curves.easeOutCubic,
+          height: 44,
+          padding: EdgeInsets.symmetric(horizontal: selected ? 16 : 14),
+          decoration: BoxDecoration(
+            color: selected ? pill : pill.withValues(alpha: 0),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  TweenAnimationBuilder<Color?>(
+                    tween: ColorTween(end: selected ? on : idle),
+                    duration: _time,
+                    builder: (context, c, _) => Icon(icon, size: 26, color: c),
+                  ),
+                  if (badge > 0)
+                    Positioned(
+                      right: -9,
+                      top: -6,
+                      child: Container(
+                        constraints: const BoxConstraints(minWidth: 18),
+                        height: 18,
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        decoration: BoxDecoration(
+                          color: Brand.red,
+                          borderRadius: BorderRadius.circular(9),
+                          border: Border.all(color: selected ? pill : bg, width: 1.5),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          badge > 99 ? '99+' : '$badge',
+                          style: BrandText.body(size: 10.5, weight: 800, color: Colors.white).copyWith(height: 1),
+                        ),
                       ),
                     ),
+                ],
+              ),
+              // Подпись выезжает вместе с плашкой и проявляется.
+              ClipRect(
+                child: AnimatedSize(
+                  duration: _time,
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.centerLeft,
+                  child: AnimatedOpacity(
+                    duration: _time,
+                    opacity: selected ? 1 : 0,
+                    child: selected
+                        ? Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: BrandText.body(size: 14, weight: 700, color: on).copyWith(height: 1.1),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
                   ),
                 ),
+              ),
             ],
           ),
         ),
