@@ -353,7 +353,7 @@ class _TopCard extends StatelessWidget {
             children: [
               const Tag('ТОП', color: Colors.white, bg: Brand.red),
               const SizedBox(width: 8),
-              Expanded(child: Text(action.payTitle, style: BrandText.display(size: 17, weight: 800))),
+              Expanded(child: Text(action.title.isNotEmpty ? action.title : action.payTitle, style: BrandText.display(size: 17, weight: 800))),
             ],
           ),
           if (action.note.isNotEmpty) ...[

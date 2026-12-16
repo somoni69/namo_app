@@ -324,6 +324,7 @@ abstract final class Parse {
         amount: int.tryParse(topForm.attributes['data-pay-sum'] ?? '') ?? 0,
         label: _t(topForm.querySelector('button')),
         note: _t(topForm.parent?.querySelector('small')),
+        title: _t(topForm.parent?.querySelector('b')),
         form: {
           for (final i in topForm.querySelectorAll('input[type=hidden]'))
             if ((i.attributes['name'] ?? '').isNotEmpty) i.attributes['name']!: i.attributes['value'] ?? '',

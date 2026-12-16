@@ -117,8 +117,12 @@ class ContactAction {
     this.amount = 0,
     this.label = 'Связаться',
     this.note = '',
+    this.title = '',
     this.form = const {},
   });
+
+  /// Заголовок блока с сайта: «🎁 Подарок новой анкете: ТОП за полцены до …», «Анкета в ТОПе до …».
+  final String title;
 
   /// Скрытые поля формы оплаты (например, sub — какая анкета идёт в ТОП).
   final Map<String, String> form;
