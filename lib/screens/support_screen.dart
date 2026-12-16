@@ -124,17 +124,16 @@ class _SupportScreenState extends State<SupportScreen> {
         backgroundColor: Brand.studio,
         surfaceTintColor: Brand.studio,
         elevation: 0,
+        titleSpacing: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Brand.ink, size: 20),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
+        title: Text('Поддержка', style: BrandText.display(size: 22, weight: 800)),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(Ui.pad, 0, Ui.pad, 36),
+        padding: const EdgeInsets.fromLTRB(Ui.pad, 8, Ui.pad, 36),
         children: [
-          // ── Поддержка ──
-          Text('Поддержка', style: BrandText.display(size: 32, weight: 900)),
-          const SizedBox(height: 8),
           Text(_lead, style: BrandText.body(size: 16)),
           const SizedBox(height: 20),
           for (final c in _contacts) ...[

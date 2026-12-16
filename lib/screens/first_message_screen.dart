@@ -158,10 +158,12 @@ class _FirstMessageScreenState extends State<FirstMessageScreen> {
         backgroundColor: Brand.studio,
         surfaceTintColor: Brand.studio,
         elevation: 0,
+        titleSpacing: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Brand.ink, size: 20),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
+        title: Text('Написать автору', style: BrandText.display(size: 22, weight: 800)),
       ),
       body: d == null ? (_error != null ? ErrorView(message: _error!, onRetry: _load) : const Loading()) : _body(d),
     );
@@ -181,10 +183,8 @@ class _FirstMessageScreenState extends State<FirstMessageScreen> {
     final foot = _t(d.querySelector('.form-tail .muted'));
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(Ui.pad, 0, Ui.pad, 32),
+      padding: const EdgeInsets.fromLTRB(Ui.pad, 8, Ui.pad, 32),
       children: [
-        Text('Написать автору', style: BrandText.display(size: 30, weight: 900)),
-        const SizedBox(height: 14),
         Row(
           children: [
             ClipRRect(

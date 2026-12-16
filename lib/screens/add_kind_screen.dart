@@ -76,16 +76,16 @@ class _AddKindScreenState extends State<AddKindScreen> {
         backgroundColor: Brand.studio,
         surfaceTintColor: Brand.studio,
         elevation: 0,
+        titleSpacing: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Brand.ink, size: 20),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
+        title: Text('Кто вы?', style: BrandText.display(size: 22, weight: 800)),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(Ui.pad, 0, Ui.pad, 32),
+        padding: const EdgeInsets.fromLTRB(Ui.pad, 8, Ui.pad, 32),
         children: [
-          Text('Кто вы?', style: BrandText.display(size: 32, weight: 900)),
-          const SizedBox(height: 8),
           Text(
             'Выберите, чем занимаетесь. Анкета бесплатная: по ней бренды найдут вас в каталоге.',
             style: BrandText.body(size: 16),

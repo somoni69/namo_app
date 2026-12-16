@@ -161,17 +161,17 @@ class _LoginScreenState extends State<LoginScreen> {
         backgroundColor: Brand.studio,
         surfaceTintColor: Brand.studio,
         elevation: 0,
+        titleSpacing: 0,
         leading: IconButton(
           icon: const Icon(Icons.close_rounded, color: Brand.ink),
           onPressed: () => Navigator.of(context).pop(false),
         ),
+        title: Text('Вход в NAMO', style: BrandText.display(size: 22, weight: 800)),
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(Ui.pad, 4, Ui.pad, 24),
+          padding: const EdgeInsets.fromLTRB(Ui.pad, 8, Ui.pad, 24),
           children: [
-            Text('Вход в NAMO', style: BrandText.display(size: 32, weight: 900)),
-            const SizedBox(height: 8),
             Text(
               widget.reason ?? 'Номер и пароль: с ними вы вернётесь к своим чатам, анкете и объявлениям.',
               style: BrandText.body(size: 16),
@@ -363,18 +363,18 @@ class _TelegramLoginState extends State<_TelegramLogin> with WidgetsBindingObser
         backgroundColor: Brand.studio,
         surfaceTintColor: Brand.studio,
         elevation: 0,
+        titleSpacing: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Brand.ink, size: 20),
           onPressed: () => Navigator.of(context).pop(false),
         ),
+        title: Text('Вход через Telegram', style: BrandText.display(size: 22, weight: 800)),
       ),
       body: t == null
           ? (_error != null ? ErrorView(message: _error!, onRetry: _start) : const Loading())
           : ListView(
-              padding: const EdgeInsets.fromLTRB(Ui.pad, 4, Ui.pad, 24),
+              padding: const EdgeInsets.fromLTRB(Ui.pad, 8, Ui.pad, 24),
               children: [
-                Text('Вход через Telegram', style: BrandText.display(size: 30, weight: 900)),
-                const SizedBox(height: 8),
                 Text('Пароль не нужен. Откройте бота NAMO и введите в нём код.', style: BrandText.body(size: 16)),
                 const SizedBox(height: 24),
                 Container(
