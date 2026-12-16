@@ -552,8 +552,9 @@ class _FilterSheetState extends State<_FilterSheet> {
   }
 }
 
-/// Промо-баннер над выдачей. Пока рекламы нет — заглушка «Здесь может быть ваше объявление»,
-/// по нажатию — поддержка, где можно договориться о рекламе. Слайды листаются сами каждые 5 секунд.
+/// Промо-баннеры над выдачей — из CRM (/api/promos?place=catalog). Пока баннеров нет — заглушка
+/// «Здесь может быть ваше объявление» → поддержка. Слайды листаются сами каждые 5 секунд.
+/// Просмотры и нажатия считает сайт: показанный баннер — /api/promos/seen, нажатие — переход через `/go/promo/<id>`.
 class _PromoBanners extends StatefulWidget {
   const _PromoBanners();
 
@@ -561,35 +562,45 @@ class _PromoBanners extends StatefulWidget {
   State<_PromoBanners> createState() => _PromoBannersState();
 }
 
-class _Promo {
-  const _Promo(this.title, this.text, this.href);
-  final String title;
-  final String text;
-  final String href;
-}
-
 class _PromoBannersState extends State<_PromoBanners> {
-  static const _items = [
-    _Promo('Здесь может быть ваше объявление', 'Расскажите о бренде тысячам авторов NAMO', '/support'),
-  ];
+  static const _stub = [Promo(title: 'Здесь может быть ваше объявление', text: 'Расскажите о бренде авторам NAMO', href: '/support')];
 
+  List<Promo> _items = _stub;
   final _page = PageController();
   Timer? _auto;
   int _at = 0;
 
+  /// Баннеры, о показе которых сайт уже знает (за этот заход на экран).
+  final _seen = <int>{};
+
   @override
   void initState() {
     super.initState();
-    if (_items.length > 1) {
-      _auto = Timer.periodic(const Duration(seconds: 5), (_) {
-        if (!_page.hasClients) return;
-        _page.animateToPage(
-          (_at + 1) % _items.length,
-          duration: const Duration(milliseconds: 420),
-          curve: Curves.easeOutCubic,
-        );
-      });
-    }
+    NamoApi.promos().then((list) {
+      if (!mounted || list.isEmpty) return;
+      setState(() => _items = list);
+      _markSeen(0);
+      _startAuto();
+    });
+  }
+
+  void _startAuto() {
+    _auto?.cancel();
+    if (_items.length < 2) return;
+    _auto = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!_page.hasClients) return;
+      _page.animateToPage((_at + 1) % _items.length, duration: const Duration(milliseconds: 420), curve: Curves.easeOutCubic);
+    });
+  }
+
+  void _markSeen(int i) {
+    final id = i < _items.length ? _items[i].id : null;
+    if (id != null && _seen.add(id)) unawaited(NamoApi.promoSeen([id]));
+  }
+
+  Future<void> _open(Promo p) async {
+    final go = p.id == null ? p.href : await NamoApi.promoGo(p.href);
+    if (mounted) await Nav.open(context, go);
   }
 
   @override
@@ -608,10 +619,13 @@ class _PromoBannersState extends State<_PromoBanners> {
           child: PageView.builder(
             controller: _page,
             itemCount: _items.length,
-            onPageChanged: (i) => setState(() => _at = i),
+            onPageChanged: (i) {
+              setState(() => _at = i);
+              _markSeen(i);
+            },
             itemBuilder: (context, i) => Padding(
               padding: const EdgeInsets.symmetric(horizontal: Ui.pad),
-              child: _PromoCard(item: _items[i]),
+              child: _PromoCard(item: _items[i], onTap: () => _open(_items[i])),
             ),
           ),
         ),
@@ -641,48 +655,70 @@ class _PromoBannersState extends State<_PromoBanners> {
 }
 
 class _PromoCard extends StatelessWidget {
-  const _PromoCard({required this.item});
-  final _Promo item;
+  const _PromoCard({required this.item, required this.onTap});
+  final Promo item;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final image = item.image;
     return Material(
       color: Brand.ink,
       borderRadius: BorderRadius.circular(18),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => Nav.open(context, item.href),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Tag('Реклама', color: Colors.white, bg: Brand.red),
-                    const SizedBox(height: 10),
-                    Text(
-                      item.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: BrandText.display(size: 18, weight: 800, color: Colors.white),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      item.text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: BrandText.body(size: 13, color: const Color(0xB3FFFFFF)),
-                    ),
-                  ],
+        onTap: onTap,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Есть картинка — она фоном, снизу слева затемнение, чтобы текст читался.
+            if (image != null) ...[
+              NetImage(image),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [Color(0xE60B0B0C), Color(0x660B0B0C)],
+                  ),
                 ),
               ),
-              const SizedBox(width: 10),
-              const Icon(Icons.arrow_forward_rounded, color: Colors.white),
             ],
-          ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Tag('Реклама', color: Colors.white, bg: Brand.red),
+                        const SizedBox(height: 10),
+                        Text(
+                          item.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: BrandText.display(size: 18, weight: 800, color: Colors.white),
+                        ),
+                        if (item.text.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            item.text,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: BrandText.body(size: 13, color: const Color(0xB3FFFFFF)),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Icon(Icons.arrow_forward_rounded, color: Colors.white),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

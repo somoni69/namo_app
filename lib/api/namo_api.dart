@@ -259,6 +259,39 @@ abstract final class NamoApi {
     );
   }
 
+  // ─────────────── рекламные баннеры ───────────────
+
+  /// Баннеры над каталогом из CRM. Пусто или нет связи — приложение показывает свою заглушку.
+  static Future<List<Promo>> promos({String place = 'catalog'}) async {
+    try {
+      final res = await _http.get('/api/promos', query: {'place': place}, json: true);
+      final j = res.json;
+      if (j['ok'] != true) return const [];
+      return [
+        for (final x in (j['items'] as List? ?? const []).whereType<Map<String, dynamic>>()) ?Promo.fromJson(x),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Сайт считает просмотры: этот баннер был на экране (повторы за 6 часов сайт не считает).
+  static Future<void> promoSeen(List<int> ids) async {
+    try {
+      await _http.post('/api/promos/seen', {'ids': ids.join(',')});
+    } catch (_) {}
+  }
+
+  /// Нажатие: переход через `/go/promo/<id>` (сайт засчитывает клик) — возвращает, куда он ведёт.
+  static Future<String> promoGo(String href) async {
+    try {
+      final res = await _http.get(href);
+      return res.url.toString();
+    } catch (_) {
+      return href;
+    }
+  }
+
   // ─────────────── календарь занятости ───────────────
 
   static DateTime _date(Object? s, DateTime fallback) => DateTime.tryParse('${s ?? ''}') ?? fallback;

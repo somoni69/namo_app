@@ -597,3 +597,22 @@ class MyCalendar {
   final Set<String> self;
   final Set<String> deal;
 }
+
+/// Рекламный баннер над каталогом (/api/promos). id == null — заглушка приложения.
+class Promo {
+  const Promo({this.id, required this.title, this.text = '', this.image, required this.href});
+  final int? id;
+  final String title;
+  final String text;
+  final String? image;
+  final String href;
+
+  static Promo? fromJson(Map<String, dynamic> j) {
+    final id = (j['id'] as num?)?.toInt();
+    final title = '${j['title'] ?? ''}'.trim();
+    final href = '${j['href'] ?? ''}'.trim();
+    if (id == null || title.isEmpty || href.isEmpty) return null;
+    final img = j['image'];
+    return Promo(id: id, title: title, text: '${j['text'] ?? ''}'.trim(), image: img is String && img.isNotEmpty ? img : null, href: href);
+  }
+}
