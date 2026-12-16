@@ -231,7 +231,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Future<void> _close() async {
     final ok = await confirmDialog(
       context,
-      icon: Icons.chat_bubble_outline_rounded,
+      icon: Icons.forum_outlined,
       title: 'Завершить разговор?',
       text: 'Писать в этот чат больше не получится.',
       ok: 'Завершить',

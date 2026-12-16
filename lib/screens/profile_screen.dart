@@ -238,7 +238,7 @@ class _Cabinet extends StatelessWidget {
           const Divider(height: 1, thickness: 1, color: Brand.line),
           if (me.isCreator) ...[
             _Item(
-              icon: Icons.person_outline_rounded,
+              icon: Icons.account_circle_outlined,
               title: 'Моя анкета',
               onTap: () => onOpen('/me/creator/profile', 'Моя анкета'),
             ),

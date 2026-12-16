@@ -99,7 +99,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
   if (t.contains('опубликован')) return (Icons.check_circle_outline_rounded, Ui.green, Ui.greenSoft);
   if (t.contains('сообщ') || t.contains('чат') || t.contains('написал')) {
-    return (Icons.chat_bubble_outline_rounded, Brand.ink, Brand.sheet);
+    return (Icons.forum_outlined, Brand.ink, Brand.sheet);
   }
   if (t.contains('отклик')) return (Icons.waving_hand_outlined, Brand.ink, Brand.sheet);
   if (t.contains('контакт')) return (Icons.mail_outline_rounded, Brand.ink, Brand.sheet);

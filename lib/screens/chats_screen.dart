@@ -214,7 +214,7 @@ class _Hint extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Icons.chat_bubble_outline_rounded, size: 44, color: Brand.ink3),
+          const Icon(Icons.forum_outlined, size: 44, color: Brand.ink3),
           const SizedBox(height: 14),
           Text(title, textAlign: TextAlign.center, style: BrandText.display(size: 22, weight: 800)),
           const SizedBox(height: 8),
