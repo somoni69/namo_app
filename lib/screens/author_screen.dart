@@ -10,6 +10,7 @@ import '../config.dart';
 import '../nav.dart';
 import '../pay/pay_flow.dart';
 import '../ui/author_tile.dart';
+import '../ui/day_calendar.dart';
 import '../ui/kit.dart';
 import 'login_screen.dart';
 
@@ -404,6 +405,7 @@ class _Body extends StatelessWidget {
           ),
           _divider,
         ],
+        _FreeWeek(p: p),
         if (p.about.isNotEmpty) ...[const SectionTitle('О себе'), Text(p.about, style: BrandText.body(size: 16))],
         if (locked) ...[
           const SizedBox(height: 20),
@@ -574,6 +576,127 @@ class _Portfolio extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// «Когда свободен»: неделя вперёд по календарю автора; свободный день — «Связаться» с этой датой.
+class _FreeWeek extends StatefulWidget {
+  const _FreeWeek({required this.p});
+  final AuthorProfile p;
+
+  @override
+  State<_FreeWeek> createState() => _FreeWeekState();
+}
+
+class _FreeWeekState extends State<_FreeWeek> {
+  AuthorDays? _days;
+
+  @override
+  void initState() {
+    super.initState();
+    NamoApi.authorDays(widget.p.id).then((d) {
+      if (mounted) setState(() => _days = d);
+    });
+  }
+
+  /// Предложить съёмку в этот день: оплата разговора (если нужна), дата встанет в начало сообщения.
+  Future<void> _book(String day) async {
+    final c = widget.p.contact;
+    if (c == null) return;
+    final href = '${c.href}${c.href.contains('?') ? '&' : '?'}day=$day';
+    await PayFlow.start(
+      context,
+      ContactAction(
+        href: href,
+        payUrl: c.payUrl,
+        payTitle: c.payTitle,
+        payDone: 'Теперь напишите автору: дата съёмки уже в сообщении.',
+        amount: c.amount,
+        label: c.label,
+        form: {...c.form, 'day': day},
+      ),
+    );
+  }
+
+  Future<void> _all() async {
+    final d = await pickShootDay(context, days: _days, title: 'Когда свободен', action: 'Предложить');
+    if (d != null && mounted) await _book(d);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _days;
+    if (d == null || d.off) return const SizedBox.shrink();
+    final canBook = widget.p.contact != null;
+    final week = [for (var i = 0; i < 7; i++) d.from.add(Duration(days: i))];
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SectionTitle(
+            'Когда свободен',
+            trailing: canBook
+                ? TextButton(
+                    onPressed: _all,
+                    child: Text('Все даты', style: BrandText.body(size: 15, weight: 700, color: Brand.red)),
+                  )
+                : null,
+          ),
+          Row(
+            children: [
+              for (var i = 0; i < week.length; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(child: _dayChip(Days.iso(week[i]), week[i], d.busy.contains(Days.iso(week[i])), canBook)),
+              ],
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            canBook
+                ? 'Нажмите на свободный день, чтобы предложить съёмку: дата будет в начале сообщения.'
+                : 'Зачёркнутые дни автор занят.',
+            style: BrandText.body(size: 14, color: Brand.ink3),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dayChip(String iso, DateTime day, bool busy, bool canBook) {
+    final tap = !busy && canBook;
+    return Semantics(
+      button: tap,
+      label: '${Days.full(iso)}: ${busy ? 'занят' : 'свободен'}',
+      excludeSemantics: true,
+      child: Material(
+        color: busy ? Brand.sheet : Brand.studio,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: busy ? BorderSide.none : const BorderSide(color: Brand.line),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: tap ? () => _book(iso) : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Column(
+              children: [
+                Text(Days.weekdays[day.weekday - 1], style: BrandText.body(size: 12.5, color: Brand.ink3)),
+                const SizedBox(height: 2),
+                Text(
+                  '${day.day}',
+                  style: BrandText.display(size: 18, weight: 800, color: busy ? Brand.ink3 : Brand.ink).copyWith(
+                    decoration: busy ? TextDecoration.lineThrough : null,
+                    decorationColor: Brand.ink3,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

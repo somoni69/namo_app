@@ -5,6 +5,7 @@ import 'page/site_page.dart';
 import 'pay/pay_flow.dart';
 import 'screens/add_kind_screen.dart';
 import 'screens/author_screen.dart';
+import 'screens/calendar_screen.dart';
 import 'screens/chat_screen.dart';
 import 'screens/first_message_screen.dart';
 import 'screens/home_shell.dart';
@@ -29,9 +30,9 @@ abstract final class Nav {
     final p = RegExp(r'^/p/(\d+)/?$').firstMatch(path);
     if (p != null) return AuthorScreen(id: p.group(1)!);
     final c = RegExp(r'^/me/chats/(\d+)/?$').firstMatch(path);
-    if (c != null) return ChatScreen(id: int.parse(c.group(1)!));
+    if (c != null) return ChatScreen(id: int.parse(c.group(1)!), proposeDay: u.queryParameters['day']);
     final n = RegExp(r'^/chat/new/(\d+)/?$').firstMatch(path);
-    if (n != null) return FirstMessageScreen(subId: n.group(1)!, pk: u.queryParameters['pk']);
+    if (n != null) return FirstMessageScreen(subId: n.group(1)!, pk: u.queryParameters['pk'], day: u.queryParameters['day']);
     // Правка своей анкеты: страница кабинета и форма сайта /add/<вид>?edit=<id>.
     if (path == '/me/creator/profile' ||
         (RegExp(r'^/add/(model|blogger|smm|pro)$').hasMatch(path) && u.queryParameters['edit'] != null)) {
@@ -40,6 +41,7 @@ abstract final class Nav {
     if (path == '/favorites') return const SavedScreen();
     if (path == '/add' || path == '/add/') return const AddKindScreen();
     if (path == '/support') return const SupportScreen();
+    if (path == '/me/creator/calendar') return const CalendarScreen();
     if (path == '/me/notifications') return const NotificationsScreen();
     return null;
   }

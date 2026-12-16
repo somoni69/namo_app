@@ -203,11 +203,13 @@ abstract final class NamoApi {
     if (j['ok'] != true) throw SiteException('Чат не загрузился.');
     final msgs = (j['msgs'] as List? ?? const []).whereType<Map<String, dynamic>>().map(ChatMessage.fromJson).toList();
     final typing = (j['typing'] as List? ?? const []).contains(cid);
+    final deal = DealState.from(j['deal']);
     return ChatFeed(
       messages: msgs,
       status: '${j['status'] ?? 'open'}',
       read: (j['read'] as num?)?.toInt() ?? 0,
-      deal: '${j['deal'] ?? 'none'}',
+      deal: deal.code,
+      dealDay: deal.day,
       needPay: j['need_pay'] == true,
       peerTyping: typing,
     );
@@ -243,6 +245,68 @@ abstract final class NamoApi {
       return err.isEmpty ? null : err;
     }
     return res.ok ? null : 'Не получилось. Попробуйте ещё раз.';
+  }
+
+  /// «Предложить дату» (act=propose&day=…): ответ сайта — новая сделка или причина отказа.
+  static Future<({bool ok, String why, DealState deal})> proposeDay(int cid, String day) async {
+    final res = await _http.post('/me/chats/$cid/deal', {'act': 'propose', 'day': day});
+    if (res.status == 401) throw NeedLogin();
+    final j = res.json;
+    return (
+      ok: j['ok'] == true,
+      why: '${j['why'] ?? (res.ok ? '' : 'Не получилось. Попробуйте ещё раз.')}',
+      deal: DealState.from(j['deal']),
+    );
+  }
+
+  // ─────────────── календарь занятости ───────────────
+
+  static DateTime _date(Object? s, DateTime fallback) => DateTime.tryParse('${s ?? ''}') ?? fallback;
+
+  /// Когда автор занят (/p/<анкета>/days.json). null — анкеты нет или календарь не открылся.
+  static Future<AuthorDays?> authorDays(String subId) async {
+    try {
+      final res = await _http.get('/p/$subId/days.json', json: true);
+      if (!res.ok) return null;
+      final j = res.json;
+      final today = DateTime.now();
+      return AuthorDays(
+        from: _date(j['from'], today),
+        to: _date(j['to'], today.add(const Duration(days: 60))),
+        busy: {for (final d in (j['busy'] as List? ?? const [])) '$d'},
+        off: j['off'] == true,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static MyCalendar _myCal(Map<String, dynamic> j) {
+    final today = DateTime.now();
+    return MyCalendar(
+      from: _date(j['from'], today),
+      to: _date(j['to'], today.add(const Duration(days: 60))),
+      self: {for (final d in (j['self'] as List? ?? const [])) '$d'},
+      deal: {for (final d in (j['deal'] as List? ?? const [])) '$d'},
+    );
+  }
+
+  /// Свой календарь автора (/me/creator/calendar.json).
+  static Future<MyCalendar> myCalendar() async {
+    final res = await _http.get('/me/creator/calendar.json', json: true);
+    if (res.status == 401) throw NeedLogin();
+    final j = res.json;
+    if (j['ok'] != true) throw SiteException('${j['why'] ?? 'Календарь не открылся.'}');
+    return _myCal(j);
+  }
+
+  /// Отметить день занятым или свободным. Отказ — SiteException с причиной сайта.
+  static Future<MyCalendar> setBusy(String day, bool busy) async {
+    final res = await _http.post('/me/creator/calendar', {'day': day, 'busy': busy ? '1' : '0'});
+    if (res.status == 401) throw NeedLogin();
+    final j = res.json;
+    if (j['ok'] != true) throw SiteException('${j['why'] ?? 'Не получилось. Попробуйте ещё раз.'}');
+    return _myCal(j);
   }
 
   /// Фото в чат. Возвращает причину отказа или null.

@@ -351,6 +351,7 @@ class ChatFeed {
     required this.status,
     required this.read,
     required this.deal,
+    this.dealDay,
     required this.needPay,
     required this.peerTyping,
   });
@@ -361,6 +362,9 @@ class ChatFeed {
 
   /// none | sent | ask | agreed | review | rated | closed
   final String deal;
+
+  /// День предложения или съёмки (ГГГГ-ММ-ДД), если он есть.
+  final String? dealDay;
   final bool needPay;
   final bool peerTyping;
 }
@@ -445,6 +449,7 @@ class CatalogFilter {
     this.answers = false,
     this.price = false,
     this.top = false,
+    this.free = '',
   });
 
   final String kind;
@@ -463,6 +468,9 @@ class CatalogFilter {
   final bool price;
   final bool top;
 
+  /// «Свободны в день»: ГГГГ-ММ-ДД, без занятых в этот день.
+  final String free;
+
   CatalogFilter copyWith({
     String? kind,
     String? q,
@@ -479,6 +487,7 @@ class CatalogFilter {
     bool? answers,
     bool? price,
     bool? top,
+    String? free,
   }) => CatalogFilter(
     kind: kind ?? this.kind,
     q: q ?? this.q,
@@ -495,6 +504,7 @@ class CatalogFilter {
     answers: answers ?? this.answers,
     price: price ?? this.price,
     top: top ?? this.top,
+    free: free ?? this.free,
   );
 
   Map<String, String> toQuery() => {
@@ -513,10 +523,11 @@ class CatalogFilter {
     if (answers) 'answers': '1',
     if (price) 'price': '1',
     if (top) 'top': '1',
+    if (free.isNotEmpty) 'free': free,
   };
 
   int get extraCount =>
-      [gender, budget, hMin, hMax, ageMin, ageMax].where((s) => s.isNotEmpty).length +
+      [gender, budget, hMin, hMax, ageMin, ageMax, free].where((s) => s.isNotEmpty).length +
       [verified, answers, price, top].where((b) => b).length;
 }
 
@@ -551,4 +562,38 @@ class NotificationItem {
   final String date;
   final String href;
   final bool isNew;
+}
+
+/// Сделка в чате: код и день (ГГГГ-ММ-ДД) — ответ на «Предложить дату» и «Договорились».
+class DealState {
+  const DealState(this.code, this.day);
+  final String code;
+  final String? day;
+
+  /// Лента отдаёт {code, day}; прежний сайт — просто строку.
+  static DealState from(Object? raw) {
+    if (raw is Map) {
+      final d = raw['day'];
+      return DealState('${raw['code'] ?? 'none'}', d is String && d.isNotEmpty ? d : null);
+    }
+    return DealState(raw is String && raw.isNotEmpty ? raw : 'none', null);
+  }
+}
+
+/// Календарь автора для бренда: какие дни заняты (без причины), off — сейчас не берёт заказы.
+class AuthorDays {
+  const AuthorDays({required this.from, required this.to, required this.busy, this.off = false});
+  final DateTime from;
+  final DateTime to;
+  final Set<String> busy;
+  final bool off;
+}
+
+/// Свой календарь автора: дни, отмеченные самим (self), и дни съёмок из чата (deal — их не снять).
+class MyCalendar {
+  const MyCalendar({required this.from, required this.to, required this.self, required this.deal});
+  final DateTime from;
+  final DateTime to;
+  final Set<String> self;
+  final Set<String> deal;
 }

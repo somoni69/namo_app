@@ -11,6 +11,7 @@ import '../api/site_http.dart';
 import '../config.dart';
 import '../nav.dart';
 import '../pay/pay_flow.dart';
+import '../ui/day_calendar.dart';
 import '../ui/kit.dart';
 import '../web/external.dart';
 import 'login_screen.dart';
@@ -20,10 +21,13 @@ import '../ui/dialogs.dart';
 /// отправка — `/me/chats/<id>/send.` Правила те же, что в боте: номера и
 /// ссылки скрываются, собеседник получает сообщение и в Telegram.
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key, required this.id, this.row});
+  const ChatScreen({super.key, required this.id, this.row, this.proposeDay});
 
   final int id;
   final ChatRow? row;
+
+  /// Открыли с анкеты «Предложить дату», а разговор уже идёт (`/me/chats/<id>?day=…`): сразу выбор дня.
+  final String? proposeDay;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -36,6 +40,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   ChatHead? _head;
   String _status = 'open';
   String _deal = 'none';
+  String? _dealDay;
+  bool _proposeAsked = false;
   bool _needPay = false;
   bool _typing = false;
   int _read = 0;
@@ -104,6 +110,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _msgs.addAll(fresh);
         _status = f.status;
         _deal = f.deal;
+        _dealDay = f.dealDay;
         _needPay = f.needPay;
         _typing = f.peerTyping;
         _read = f.read;
@@ -113,6 +120,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (fresh.isNotEmpty) {
         unawaited(Session.instance.refreshUnread());
         _toBottom();
+      }
+      if (widget.proposeDay != null && !_proposeAsked) {
+        _proposeAsked = true;
+        if (_canPropose) unawaited(_propose(initial: widget.proposeDay));
       }
     } on NeedLogin {
       _timer?.cancel();
@@ -178,6 +189,61 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final err = await NamoApi.deal(widget.id, act, score: score, text: text);
     if (!mounted) return;
     if (err != null) toast(context, err);
+    await _poll();
+  }
+
+  bool get _canPropose =>
+      _status == 'open' && !_needPay && const {'none', 'sent', 'ask', 'agreed'}.contains(_deal);
+
+  String get _proposeLabel => _deal == 'agreed'
+      ? (_dealDay == null ? 'Указать дату съёмки' : 'Изменить дату съёмки')
+      : (_dealDay == null ? 'Предложить дату' : 'Предложить другую дату');
+
+  /// Занятые дни: бренду — календарь автора по анкете, автору — свой.
+  Future<AuthorDays?> _busyDays() async {
+    final url = _head?.profileUrl;
+    final peerIsAuthor = (_head?.role ?? widget.row?.role ?? '').toLowerCase().contains('автор');
+    if (peerIsAuthor && url != null) {
+      final id = RegExp(r'/p/(\d+)').firstMatch(url)?.group(1);
+      if (id != null) return NamoApi.authorDays(id);
+    }
+    if (!peerIsAuthor) {
+      try {
+        final c = await NamoApi.myCalendar();
+        return AuthorDays(from: c.from, to: c.to, busy: {...c.self, ...c.deal}..remove(_dealDay));
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  /// «Предложить дату»: собеседник ответит «Да» или «Пока нет»; договорились — дата меняется сразу.
+  Future<void> _propose({String? initial}) async {
+    final days = await _busyDays();
+    if (!mounted) return;
+    final agreed = _deal == 'agreed';
+    final day = await pickShootDay(
+      context,
+      days: days,
+      initial: initial ?? _dealDay,
+      title: _proposeLabel,
+      action: agreed ? 'Сохранить' : 'Предложить',
+    );
+    if (day == null || !mounted) return;
+    try {
+      final r = await NamoApi.proposeDay(widget.id, day);
+      if (!mounted) return;
+      if (!r.ok) {
+        toast(context, r.why);
+      } else {
+        setState(() {
+          _deal = r.deal.code;
+          _dealDay = r.deal.day;
+        });
+        toast(context, agreed ? 'Дата съёмки: ${Days.full(day)}' : 'Предложили съёмку: ${Days.full(day)}');
+      }
+    } on SiteException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
     await _poll();
   }
 
@@ -312,6 +378,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   Nav.open(context, _head!.profileUrl!);
                 case 'agree':
                   _dealAct('agree');
+                case 'day':
+                  _propose();
                 case 'telegram':
                   _telegram();
                 case 'close':
@@ -322,6 +390,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               if (_head?.profileUrl != null) const PopupMenuItem(value: 'profile', child: Text('Анкета автора')),
               if (_status == 'open' && !_needPay && _deal == 'none')
                 const PopupMenuItem(value: 'agree', child: Text('Мы договорились')),
+              if (_canPropose) PopupMenuItem(value: 'day', child: Text(_proposeLabel)),
               const PopupMenuItem(value: 'telegram', child: Text('Продолжить в Telegram')),
               if (_status == 'open') const PopupMenuItem(value: 'close', child: Text('Завершить разговор')),
             ],
@@ -332,9 +401,24 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         children: [
           Expanded(child: _list()),
           if (_needPay) _PayBanner(onPay: _pay),
-          if (_deal == 'ask') _DealAsk(onYes: () => _dealAct('agree'), onNo: () => _dealAct('no')),
-          if (_deal == 'sent') _DealNote(text: 'Вы отметили, что договорились. Ждём, когда ${name.isEmpty ? 'собеседник' : name} подтвердит.'),
-          if (_deal == 'agreed') _DealDone(onDone: () => _dealAct('done')),
+          if (_deal == 'ask')
+            _DealAsk(
+              text: _dealDay == null
+                  ? 'Собеседник отметил, что вы договорились. Подтвердите?'
+                  : '${name.isEmpty ? 'Собеседник' : name} предлагает съёмку: ${Days.full(_dealDay!)}. Договорились?',
+              onYes: () => _dealAct('agree'),
+              onNo: () => _dealAct('no'),
+              onOther: _canPropose ? () => _propose() : null,
+            ),
+          if (_deal == 'sent')
+            _DealNote(
+              text: _dealDay == null
+                  ? 'Вы отметили, что договорились. Ждём, когда ${name.isEmpty ? 'собеседник' : name} подтвердит.'
+                  : 'Вы предложили съёмку: ${Days.full(_dealDay!)}. Ждём ответа${name.isEmpty ? '' : ': $name'}.',
+              onChange: _canPropose ? () => _propose() : null,
+            ),
+          if (_deal == 'agreed')
+            _DealDone(day: _dealDay, onDone: () => _dealAct('done'), onChange: _canPropose ? () => _propose() : null),
           if (_deal == 'review') _DealReview(onSend: (score, text) => _dealAct('review', score: score, text: text)),
           if (_status == 'open' && !_needPay) _composer() else if (_status != 'open') _closed(),
         ],
@@ -366,7 +450,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       itemCount: items.length + (_deal == 'agreed' ? 1 : 0),
       itemBuilder: (context, i) {
         if (_deal == 'agreed') {
-          if (i == 0) return const _DealAgreed();
+          if (i == 0) return _DealAgreed(day: _dealDay);
           i--;
         }
         final m = items[i];
@@ -601,9 +685,11 @@ class _PayBanner extends StatelessWidget {
 }
 
 class _DealAsk extends StatelessWidget {
-  const _DealAsk({required this.onYes, required this.onNo});
+  const _DealAsk({required this.text, required this.onYes, required this.onNo, this.onOther});
+  final String text;
   final VoidCallback onYes;
   final VoidCallback onNo;
+  final VoidCallback? onOther;
 
   @override
   Widget build(BuildContext context) {
@@ -626,10 +712,7 @@ class _DealAsk extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Text(
-            'Собеседник отметил, что вы договорились. Подтвердите?',
-            style: BrandText.body(size: 15, color: Brand.ink),
-          ),
+          Text(text, style: BrandText.body(size: 15, color: Brand.ink)),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -640,6 +723,7 @@ class _DealAsk extends StatelessWidget {
               ),
             ],
           ),
+          if (onOther != null) _DayLink('Предложить другую дату', onOther!),
         ],
       ),
     );
@@ -647,7 +731,8 @@ class _DealAsk extends StatelessWidget {
 }
 
 class _DealAgreed extends StatelessWidget {
-  const _DealAgreed();
+  const _DealAgreed({this.day});
+  final String? day;
 
   @override
   Widget build(BuildContext context) {
@@ -660,7 +745,10 @@ class _DealAgreed extends StatelessWidget {
           const Icon(Icons.check_rounded, color: Ui.green, size: 20),
           const SizedBox(width: 8),
           Expanded(
-            child: Text('Вы договорились', style: BrandText.body(size: 15, weight: 700, color: Ui.green)),
+            child: Text(
+              day == null ? 'Вы договорились' : 'Вы договорились: ${Days.full(day!)}',
+              style: BrandText.body(size: 15, weight: 700, color: Ui.green),
+            ),
           ),
         ],
       ),
@@ -668,35 +756,73 @@ class _DealAgreed extends StatelessWidget {
   }
 }
 
+/// Тихая ссылка под карточкой сделки: «Предложить другую дату», «Изменить дату».
+class _DayLink extends StatelessWidget {
+  const _DayLink(this.label, this.onTap);
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: TextButton.icon(
+          style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 36), foregroundColor: Brand.ink),
+          onPressed: onTap,
+          icon: const Icon(Icons.event_rounded, size: 18),
+          label: Text(label, style: BrandText.body(size: 14.5, weight: 700, color: Brand.ink)),
+        ),
+      );
+}
+
 class _DealNote extends StatelessWidget {
-  const _DealNote({required this.text});
+  const _DealNote({required this.text, this.onChange});
   final String text;
+  final VoidCallback? onChange;
 
   @override
   Widget build(BuildContext context) => Container(
         width: double.infinity,
         margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-        padding: const EdgeInsets.all(14),
+        padding: EdgeInsets.fromLTRB(14, 14, 14, onChange == null ? 14 : 4),
         decoration: BoxDecoration(color: Brand.sheet, borderRadius: BorderRadius.circular(Ui.radius)),
-        child: Text(text, style: BrandText.body(size: 14.5, color: Brand.ink2)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(text, style: BrandText.body(size: 14.5, color: Brand.ink2)),
+            if (onChange != null) _DayLink('Предложить другую дату', onChange!),
+          ],
+        ),
       );
 }
 
 class _DealDone extends StatelessWidget {
-  const _DealDone({required this.onDone});
+  const _DealDone({required this.onDone, this.day, this.onChange});
   final VoidCallback onDone;
+  final String? day;
+  final VoidCallback? onChange;
 
   @override
   Widget build(BuildContext context) => Container(
         margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-        padding: const EdgeInsets.all(14),
+        padding: EdgeInsets.fromLTRB(14, 14, 14, onChange == null ? 14 : 4),
         decoration: BoxDecoration(color: Ui.greenSoft, borderRadius: BorderRadius.circular(Ui.radius)),
-        child: Row(children: [
-          const Icon(Icons.check_rounded, color: Ui.green),
-          const SizedBox(width: 8),
-          Expanded(child: Text('Вы договорились', style: BrandText.body(size: 15, weight: 700, color: Ui.green))),
-          Btn('Съёмка прошла', expand: false, height: 40, onPressed: onDone),
-        ]),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              const Icon(Icons.check_rounded, color: Ui.green),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  day == null ? 'Вы договорились' : 'Вы договорились: ${Days.full(day!)}',
+                  style: BrandText.body(size: 15, weight: 700, color: Ui.green),
+                ),
+              ),
+              Btn('Съёмка прошла', expand: false, height: 40, onPressed: onDone),
+            ]),
+            if (onChange != null) _DayLink(day == null ? 'Указать дату съёмки' : 'Изменить дату съёмки', onChange!),
+          ],
+        ),
       );
 }
 

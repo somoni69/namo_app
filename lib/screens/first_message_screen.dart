@@ -6,6 +6,8 @@ import '../api/parsers.dart';
 import '../api/site_http.dart';
 import '../config.dart';
 import '../pay/pay_flow.dart';
+import '../api/namo_api.dart';
+import '../ui/day_calendar.dart';
 import '../ui/kit.dart';
 import 'chat_screen.dart';
 import 'login_screen.dart';
@@ -14,10 +16,13 @@ import 'login_screen.dart';
 /// Разговор не оплачен — сначала оплата; оплачен или бесплатный — поле сообщения.
 /// Отправили — сразу открывается чат.
 class FirstMessageScreen extends StatefulWidget {
-  const FirstMessageScreen({super.key, required this.subId, this.pk});
+  const FirstMessageScreen({super.key, required this.subId, this.pk, this.day});
 
   final String subId;
   final String? pk;
+
+  /// Дата съёмки (ГГГГ-ММ-ДД), выбранная в «Когда свободен»: идёт через оплату и встаёт в начало сообщения.
+  final String? day;
 
   @override
   State<FirstMessageScreen> createState() => _FirstMessageScreenState();
@@ -31,6 +36,9 @@ class _FirstMessageScreenState extends State<FirstMessageScreen> {
   bool _sending = false;
   String _textErr = '';
   String _nameErr = '';
+  String _dayErr = '';
+  late String? _day = widget.day;
+  AuthorDays? _days;
 
   String get _path => '/chat/new/${widget.subId}';
 
@@ -38,6 +46,9 @@ class _FirstMessageScreenState extends State<FirstMessageScreen> {
   void initState() {
     super.initState();
     _load();
+    NamoApi.authorDays(widget.subId).then((d) {
+      if (mounted) setState(() => _days = d);
+    });
   }
 
   @override
@@ -50,7 +61,10 @@ class _FirstMessageScreenState extends State<FirstMessageScreen> {
   Future<void> _load() async {
     setState(() => _error = null);
     try {
-      final res = await SiteHttp.instance.get(_path, query: {if (widget.pk != null) 'pk': widget.pk!});
+      final res = await SiteHttp.instance.get(_path, query: {
+        if (widget.pk != null) 'pk': widget.pk!,
+        'day': ?_day,
+      });
       if (!mounted) return;
       if (res.url.path.startsWith('/login')) {
         final ok = await LoginScreen.show(context, reason: 'Войдите, чтобы написать автору.');
@@ -62,7 +76,14 @@ class _FirstMessageScreenState extends State<FirstMessageScreen> {
         return;
       }
       if (_toChat(res.url)) return;
-      setState(() => _doc = Parse.doc(res.body));
+      final d = Parse.doc(res.body);
+      // Сайт помнит дату из оплаты — подставляем её в поле.
+      final v = d.querySelector('input[name=day]')?.attributes['value'] ?? '';
+      setState(() {
+        _doc = d;
+        if (v.isNotEmpty) _day = v;
+        _dayErr = _t(d.querySelector('input[name=day]')?.parent?.querySelector('.err'));
+      });
     } on SiteException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
@@ -73,7 +94,10 @@ class _FirstMessageScreenState extends State<FirstMessageScreen> {
     final m = RegExp(r'^/me/chats/(\d+)').firstMatch(u.path);
     if (m == null) return false;
     final masked = int.tryParse(u.queryParameters['m'] ?? '') ?? 0;
-    Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => ChatScreen(id: int.parse(m.group(1)!))));
+    final day = u.queryParameters['day'];
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => ChatScreen(id: int.parse(m.group(1)!), proposeDay: day)),
+    );
     if (masked > 0) toast(context, 'Номера и ссылки в сообщении скрыты: так переписка остаётся в NAMO.');
     return true;
   }
@@ -93,6 +117,7 @@ class _FirstMessageScreenState extends State<FirstMessageScreen> {
         MapEntry('text', _text.text.trim()),
         if (needName) MapEntry('name', _name.text.trim()),
         if (widget.pk != null) MapEntry('pk', widget.pk!),
+        MapEntry('day', _day ?? ''),
       ]);
       if (!mounted) return;
       if (_toChat(res.url)) return;
@@ -105,8 +130,9 @@ class _FirstMessageScreenState extends State<FirstMessageScreen> {
         _doc = again;
         _textErr = errs['text'] ?? '';
         _nameErr = errs['name'] ?? '';
+        _dayErr = errs['day'] ?? '';
       });
-      if (_textErr.isEmpty && _nameErr.isEmpty) {
+      if (_textErr.isEmpty && _nameErr.isEmpty && _dayErr.isEmpty) {
         final why = Parse.formError(again);
         toast(context, why.isNotEmpty ? why : 'Сообщение не отправилось. Попробуйте ещё раз.');
       }
@@ -126,11 +152,73 @@ class _FirstMessageScreenState extends State<FirstMessageScreen> {
         payTitle: form.attributes['data-pay-title'] ?? 'Разговор с автором',
         payDone: form.attributes['data-pay-done'] ?? '',
         amount: int.tryParse(form.attributes['data-pay-sum'] ?? '') ?? 0,
-        form: {if (widget.pk != null) 'pk': widget.pk!},
+        form: {if (widget.pk != null) 'pk': widget.pk!, 'day': ?_day},
       ),
     );
     if (mounted) await _load();
   }
+
+  Future<void> _pickDay() async {
+    final d = await pickShootDay(context, days: _days, initial: _day, action: 'Выбрать');
+    if (d != null && mounted) {
+      setState(() {
+        _day = d;
+        _dayErr = '';
+      });
+    }
+  }
+
+  /// Поле «Дата съёмки»: необязательно, день встанет в начало сообщения.
+  Widget _dayField() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Дата съёмки', style: BrandText.body(size: 14.5, weight: 700, color: Brand.ink)),
+          Text('Необязательно. Дата будет в начале сообщения.', style: BrandText.body(size: 13.5, color: Brand.ink3)),
+          const SizedBox(height: 8),
+          Material(
+            color: Brand.sheet,
+            borderRadius: BorderRadius.circular(Ui.radius),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(Ui.radius),
+              onTap: _pickDay,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+                constraints: const BoxConstraints(minHeight: 54),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(Ui.radius),
+                  border: _dayErr.isEmpty ? null : Border.all(color: Brand.red, width: 1.4),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.event_rounded, color: Brand.ink, size: 22),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        _day == null ? 'Выбрать день' : Days.full(_day!),
+                        style: BrandText.body(size: 16, color: _day == null ? Brand.ink3 : Brand.ink, weight: 500),
+                      ),
+                    ),
+                    if (_day != null)
+                      IconButton(
+                        tooltip: 'Убрать дату',
+                        icon: const Icon(Icons.close_rounded, color: Brand.ink3),
+                        onPressed: () => setState(() {
+                          _day = null;
+                          _dayErr = '';
+                        }),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (_dayErr.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, left: 12),
+              child: Text(_dayErr, style: BrandText.body(size: 13, color: Brand.red)),
+            ),
+        ],
+      );
 
   static String _t(dom.Element? e) => (e?.text ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
 
@@ -206,6 +294,20 @@ class _FirstMessageScreenState extends State<FirstMessageScreen> {
                 Text('${payForm.attributes['data-pay-sum'] ?? ''} сомони', style: BrandText.display(size: 28, weight: 900, color: Brand.red)),
                 Text('за разговор с автором', style: BrandText.body(size: 15)),
                 const SizedBox(height: 12),
+                if (_day != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(children: [
+                      const Icon(Icons.event_rounded, size: 18, color: Brand.ink),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Дата съёмки: ${Days.full(_day!)}. После оплаты она будет в начале сообщения.',
+                          style: BrandText.body(size: 14.5, weight: 600, color: Brand.ink),
+                        ),
+                      ),
+                    ]),
+                  ),
                 for (final t in terms)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -244,6 +346,8 @@ class _FirstMessageScreenState extends State<FirstMessageScreen> {
               decoration: _deco('Название бренда или ваше имя', _nameErr),
             ),
           ],
+          const SizedBox(height: 18),
+          _dayField(),
           const SizedBox(height: 18),
           Text('Сообщение', style: BrandText.body(size: 14.5, weight: 700, color: Brand.ink)),
           if (known.isNotEmpty) Text(known, style: BrandText.body(size: 13.5, color: Brand.ink3)),

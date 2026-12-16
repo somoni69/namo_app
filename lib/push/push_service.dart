@@ -12,11 +12,14 @@ import '../web/link_policy.dart';
 
 /// Уведомление, пришедшее пока приложение открыто на экране.
 class ForegroundPush {
-  const ForegroundPush({required this.title, required this.body, this.url});
+  const ForegroundPush({required this.title, required this.body, this.url, this.type = ''});
 
   final String title;
   final String body;
   final Uri? url;
+
+  /// `data.type` с сайта: chat — сообщение, deal — событие сделки («Договорились?», дата съёмки).
+  final String type;
 }
 
 /// Интеграция Firebase Cloud Messaging:
@@ -93,7 +96,7 @@ class PushService {
       final url = resolveNotificationUrl(message.data);
       if (title.isEmpty && body.isEmpty) return;
       _foregroundController.add(
-        ForegroundPush(title: title, body: body, url: url),
+        ForegroundPush(title: title, body: body, url: url, type: '${message.data['type'] ?? ''}'),
       );
     });
 

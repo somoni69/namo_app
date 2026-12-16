@@ -9,6 +9,7 @@ import '../api/site_http.dart' show SiteException;
 import '../config.dart';
 import '../nav.dart';
 import '../ui/author_tile.dart';
+import '../ui/day_calendar.dart';
 import '../ui/kit.dart';
 
 /// Поиск: строка поиска с кнопкой фильтров, промо-баннеры и сетка авторов — каталог сайта.
@@ -387,6 +388,55 @@ class _FilterSheetState extends State<_FilterSheet> {
     );
   }
 
+  /// «Свободны в день»: без авторов, занятых в этот день.
+  Widget _freeDay() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(top: 18, bottom: 10),
+        child: Text('Свободны в день', style: BrandText.display(size: 16, weight: 800)),
+      ),
+      Material(
+        color: Brand.sheet,
+        borderRadius: BorderRadius.circular(Ui.radius),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Ui.radius),
+          onTap: () async {
+            final d = await pickShootDay(
+              context,
+              initial: f.free.isEmpty ? null : f.free,
+              title: 'Свободны в день',
+              action: 'Выбрать',
+            );
+            if (d != null) setState(() => f = f.copyWith(free: d));
+          },
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+            constraints: const BoxConstraints(minHeight: 54),
+            child: Row(
+              children: [
+                const Icon(Icons.event_rounded, color: Brand.ink, size: 22),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    f.free.isEmpty ? 'Любой день' : Days.full(f.free),
+                    style: BrandText.body(size: 16, weight: 500, color: f.free.isEmpty ? Brand.ink3 : Brand.ink),
+                  ),
+                ),
+                if (f.free.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Любой день',
+                    icon: const Icon(Icons.close_rounded, color: Brand.ink3),
+                    onPressed: () => setState(() => f = f.copyWith(free: '')),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+
   void _reset() {
     for (final c in [_hMin, _hMax, _ageMin, _ageMax]) {
       c.clear();
@@ -463,7 +513,8 @@ class _FilterSheetState extends State<_FilterSheet> {
                       f.fmt,
                       (v) => f.copyWith(fmt: v),
                     ),
-                    if (o.budgets.isNotEmpty)
+                    _freeDay(),
+                  if (o.budgets.isNotEmpty)
                       _group(
                         'Бюджет',
                         [('Любой', ''), for (final b in o.budgets) (b.label, b.value)],

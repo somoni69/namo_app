@@ -90,7 +90,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
     unawaited(Session.instance.refreshUnread());
     if (p.title.isEmpty && p.body.isEmpty) return;
     final url = p.url;
-    final chat = url != null && url.path.startsWith('/me/chats');
+    final inChat = url != null && url.path.startsWith('/me/chats');
+    // Сделка (deal) тоже ведёт в чат, но на неё не «отвечают», а открывают и подтверждают.
+    final chat = inChat && p.type != 'deal';
     Notice.show(
       context,
       title: p.title,

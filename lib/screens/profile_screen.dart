@@ -249,6 +249,11 @@ class _Cabinet extends StatelessWidget {
                 onTap: () => Nav.open(context, me.profileUrl!),
               ),
             _Item(
+              icon: Icons.event_available_outlined,
+              title: 'Календарь занятости',
+              onTap: () => onOpen('/me/creator/calendar', 'Календарь занятости'),
+            ),
+            _Item(
               icon: Icons.bar_chart_rounded,
               title: 'Статистика',
               onTap: () => onOpen('/me/creator/stats', 'Статистика'),
