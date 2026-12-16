@@ -173,6 +173,7 @@ Future<String?> pickShootDay(
   String? initial,
   String title = 'Дата съёмки',
   String action = 'Предложить',
+  String? hint,
 }) {
   return showModalBottomSheet<String>(
     context: context,
@@ -180,13 +181,14 @@ Future<String?> pickShootDay(
     showDragHandle: true,
     backgroundColor: Brand.studio,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-    builder: (ctx) => _PickSheet(days: days, initial: initial, title: title, action: action),
+    builder: (ctx) => _PickSheet(days: days, initial: initial, title: title, action: action, hint: hint),
   );
 }
 
 class _PickSheet extends StatefulWidget {
-  const _PickSheet({required this.days, required this.initial, required this.title, required this.action});
+  const _PickSheet({required this.days, required this.initial, required this.title, required this.action, this.hint});
   final AuthorDays? days;
+  final String? hint;
   final String? initial;
   final String title;
   final String action;
@@ -218,7 +220,8 @@ class _PickSheetState extends State<_PickSheet> {
             Padding(
               padding: const EdgeInsets.fromLTRB(Ui.pad, 0, Ui.pad, 12),
               child: Text(
-                busy.isEmpty ? 'Выберите день — он будет в начале сообщения.' : 'Зачёркнутые дни автор занят.',
+                widget.hint ??
+                    (busy.isEmpty ? 'Выберите день — он будет в начале сообщения.' : 'Зачёркнутые дни автор занят.'),
                 style: BrandText.body(size: 14.5),
               ),
             ),

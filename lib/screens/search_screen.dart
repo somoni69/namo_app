@@ -407,6 +407,7 @@ class _FilterSheetState extends State<_FilterSheet> {
               initial: f.free.isEmpty ? null : f.free,
               title: 'Свободны в день',
               action: 'Выбрать',
+              hint: 'Покажем авторов, у которых этот день свободен.',
             );
             if (d != null) setState(() => f = f.copyWith(free: d));
           },
@@ -514,7 +515,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                       (v) => f.copyWith(fmt: v),
                     ),
                     _freeDay(),
-                  if (o.budgets.isNotEmpty)
+                    if (o.budgets.isNotEmpty)
                       _group(
                         'Бюджет',
                         [('Любой', ''), for (final b in o.budgets) (b.label, b.value)],
@@ -563,7 +564,9 @@ class _PromoBanners extends StatefulWidget {
 }
 
 class _PromoBannersState extends State<_PromoBanners> {
-  static const _stub = [Promo(title: 'Здесь может быть ваше объявление', text: 'Расскажите о бренде авторам NAMO', href: '/support')];
+  static const _stub = [
+    Promo(title: 'Здесь может быть ваше объявление', text: 'Расскажите о бренде авторам NAMO', href: '/support'),
+  ];
 
   List<Promo> _items = _stub;
   final _page = PageController();
@@ -589,7 +592,11 @@ class _PromoBannersState extends State<_PromoBanners> {
     if (_items.length < 2) return;
     _auto = Timer.periodic(const Duration(seconds: 5), (_) {
       if (!_page.hasClients) return;
-      _page.animateToPage((_at + 1) % _items.length, duration: const Duration(milliseconds: 420), curve: Curves.easeOutCubic);
+      _page.animateToPage(
+        (_at + 1) % _items.length,
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.easeOutCubic,
+      );
     });
   }
 
