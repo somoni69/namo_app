@@ -8,9 +8,58 @@ import '../nav.dart';
 import '../ui/kit.dart';
 import 'login_screen.dart';
 
+const _bgCanvas = Color(0xFFF7F6F4);
+
+const _monthsRu = [
+  'января',
+  'февраля',
+  'марта',
+  'апреля',
+  'мая',
+  'июня',
+  'июля',
+  'августа',
+  'сентября',
+  'октября',
+  'ноября',
+  'декабря',
+];
+
+/// Форматирует подпись даты и времени над карточкой уведомления:
+/// «Сегодня, 17 декабря · 10:30», «Вчера, 16 декабря · 18:45», «15 декабря 2026 · 14:20».
+/// Если сервер отдал только дату без времени, выводится только человекочитаемая дата.
+String formatNotificationStamp(String date, String time, {DateTime? now}) {
+  final d = date.trim();
+  final t = time.trim();
+  final dateLabel = _formatDateLabel(d, now ?? DateTime.now());
+  if (dateLabel.isNotEmpty && t.isNotEmpty) return '$dateLabel · $t';
+  if (dateLabel.isNotEmpty) return dateLabel;
+  return t;
+}
+
+String _formatDateLabel(String raw, DateTime now) {
+  final m = RegExp(r'^(\d{2})\.(\d{2})\.(\d{4})$').firstMatch(raw);
+  if (m == null) return raw;
+  final day = int.parse(m.group(1)!);
+  final month = int.parse(m.group(2)!);
+  final year = int.parse(m.group(3)!);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return raw;
+
+  final today = DateTime(now.year, now.month, now.day);
+  final target = DateTime(year, month, day);
+  final diff = today.difference(target).inDays;
+  final monthName = _monthsRu[month - 1];
+
+  if (diff == 0) return 'Сегодня, $day $monthName';
+  if (diff == 1) return 'Вчера, $day $monthName';
+  return '$day $monthName $year';
+}
+
 /// Уведомления кабинета: лента событий карточками. Настройки — отдельный экран в профиле.
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({super.key});
+  const NotificationsScreen({super.key, this.loader});
+
+  final Future<List<NotificationItem>> Function()? loader;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -29,7 +78,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Future<void> _load() async {
     setState(() => _error = null);
     try {
-      final r = await NamoApi.notifications();
+      final load = widget.loader ?? NamoApi.notifications;
+      final r = await load();
       if (mounted) setState(() => _items = r);
     } on NeedLogin {
       if (!mounted) return;
@@ -47,10 +97,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Widget build(BuildContext context) {
     final items = _items;
     return Scaffold(
-      backgroundColor: Brand.studio,
+      backgroundColor: _bgCanvas,
       appBar: AppBar(
-        backgroundColor: Brand.studio,
-        surfaceTintColor: Brand.studio,
+        backgroundColor: _bgCanvas,
+        surfaceTintColor: _bgCanvas,
         elevation: 0,
         titleSpacing: 0,
         leading: IconButton(
@@ -77,12 +127,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       )
                     : ListView.separated(
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(Ui.pad, 8, Ui.pad, 40),
+                        padding: const EdgeInsets.fromLTRB(Ui.pad, 10, Ui.pad, 40),
                         itemCount: items.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        separatorBuilder: (_, _) => const SizedBox(height: 16),
                         itemBuilder: (context, i) => Appear(
                           delay: Duration(milliseconds: 40 * i.clamp(0, 8)),
-                          child: _Card(n: items[i]),
+                          child: _NotificationTile(n: items[i]),
                         ),
                       ),
               ),
@@ -109,8 +159,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   return (Icons.notifications_none_rounded, Brand.ink, Brand.sheet);
 }
 
-class _Card extends StatelessWidget {
-  const _Card({required this.n});
+class _NotificationTile extends StatelessWidget {
+  const _NotificationTile({required this.n});
   final NotificationItem n;
 
   @override
@@ -120,70 +170,134 @@ class _Card extends StatelessWidget {
     final title = dot > 0 && dot < 60 ? n.text.substring(0, dot) : n.text;
     final rest = dot > 0 && dot < 60 ? n.text.substring(dot + 2).trim() : '';
     final (icon, fg, bg) = _iconFor(n.text);
-    return Pressable(
-      scale: .98,
-      child: Material(
-        color: n.isNew ? const Color(0xFFFFF7F8) : Brand.studio,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: n.href.isEmpty ? null : () => Nav.open(context, n.href),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: n.isNew ? const Color(0xFFF3C9D1) : Brand.line),
-            ),
+    final stamp = formatNotificationStamp(n.date, n.time);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (stamp.isNotEmpty || n.isNew)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 7),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
-                  child: Icon(icon, color: fg, size: 22),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(title, style: BrandText.display(size: 15.5, weight: 800).copyWith(height: 1.25)),
-                          ),
-                          if (n.isNew)
-                            Container(
-                              margin: const EdgeInsets.only(left: 8, top: 5),
-                              width: 8,
-                              height: 8,
-                              decoration: const BoxDecoration(color: Brand.red, shape: BoxShape.circle),
-                            ),
-                        ],
-                      ),
-                      if (rest.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Text(rest, style: BrandText.body(size: 14.5, color: Brand.ink2).copyWith(height: 1.3)),
-                      ],
-                      if (n.date.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Text(n.date, style: BrandText.body(size: 13, color: Brand.ink3)),
-                      ],
-                    ],
+                if (stamp.isNotEmpty) ...[
+                  const Icon(Icons.schedule_rounded, size: 13.5, color: Brand.ink3),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      stamp,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: BrandText.body(size: 12.5, weight: 600, color: Brand.ink3).copyWith(height: 1.2),
+                    ),
                   ),
-                ),
-                if (n.href.isNotEmpty)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 9),
-                    child: Icon(Icons.chevron_right_rounded, color: Brand.ink3),
+                ] else
+                  const Spacer(),
+                if (n.isNew)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Ui.redSoft,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: const BoxDecoration(color: Brand.red, shape: BoxShape.circle),
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          'Новое',
+                          style: BrandText.body(size: 11.5, weight: 700, color: Brand.red).copyWith(height: 1.1),
+                        ),
+                      ],
+                    ),
                   ),
               ],
             ),
           ),
+        Pressable(
+          scale: .985,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x0B0B0B0C),
+                  blurRadius: 14,
+                  offset: Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Material(
+              color: n.isNew ? const Color(0xFFFFFCFC) : Brand.studio,
+              borderRadius: BorderRadius.circular(18),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: n.href.isEmpty ? null : () => Nav.open(context, n.href),
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: n.isNew ? const Color(0xFFF1C6CE) : const Color(0xFFEBE9E5),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: bg,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: fg.withValues(alpha: 0.14)),
+                        ),
+                        child: Icon(icon, color: fg, size: 22),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              title,
+                              style: BrandText.display(size: 16, weight: 800, color: Brand.ink).copyWith(height: 1.25),
+                            ),
+                            if (rest.isNotEmpty) ...[
+                              const SizedBox(height: 5),
+                              Text(
+                                rest,
+                                style: BrandText.body(size: 14.5, color: Brand.ink2).copyWith(height: 1.4),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (n.href.isNotEmpty) ...[
+                        const SizedBox(width: 10),
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: const BoxDecoration(color: Brand.sheet, shape: BoxShape.circle),
+                          alignment: Alignment.center,
+                          child: const Icon(Icons.chevron_right_rounded, size: 18, color: Brand.ink2),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -198,18 +312,25 @@ class _Empty extends StatelessWidget {
       child: Column(
         children: [
           Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(color: Brand.sheet, borderRadius: BorderRadius.circular(20)),
+            width: 68,
+            height: 68,
+            decoration: BoxDecoration(
+              color: Brand.studio,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: const Color(0xFFEBE9E5)),
+              boxShadow: const [
+                BoxShadow(color: Color(0x0A0B0B0C), blurRadius: 12, offset: Offset(0, 4)),
+              ],
+            ),
             child: const Icon(Icons.notifications_none_rounded, size: 32, color: Brand.ink2),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           Text('Уведомлений пока нет', style: BrandText.display(size: 20, weight: 800)),
           const SizedBox(height: 8),
           Text(
             'Здесь появятся решения модератора, запросы и отзывы.',
             textAlign: TextAlign.center,
-            style: BrandText.body(size: 15),
+            style: BrandText.body(size: 15, color: Brand.ink3),
           ),
         ],
       ),

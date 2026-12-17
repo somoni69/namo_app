@@ -198,8 +198,8 @@ abstract final class Parse {
     final out = <NotificationItem>[];
     for (final li in d.querySelectorAll('ul.list > li')) {
       final a = li.querySelector('a') ?? li;
-      final time = a.querySelector('time');
-      final date = _t(time);
+      final timeEl = a.querySelector('time');
+      final (date, clock) = _notificationDateTime(timeEl);
       final copy = a.clone(true);
       for (final x in copy.querySelectorAll('time, .sr, svg')) {
         x.remove();
@@ -209,11 +209,71 @@ abstract final class Parse {
       out.add(NotificationItem(
         text: text,
         date: date,
+        time: clock,
         href: a.attributes['href'] ?? '',
         isNew: li.classes.contains('is-new'),
       ));
     }
     return out;
+  }
+
+  /// Достаёт дату и время из `<time>`: в приоритете `datetime` (ISO-8601 с учётом
+  /// часового пояса устройства), иначе текст («15.12.2026 14:30», «15.12.2026, 14:30»)
+  /// или атрибут `title`.
+  static (String, String) _notificationDateTime(Element? el) {
+    if (el == null) return ('', '');
+    final raw = _t(el);
+    final clockRe = RegExp(r'\b(\d{1,2}:\d{2})\b');
+    final dateRe = RegExp(r'\b(\d{2}\.\d{2}\.\d{4})\b');
+
+    // 1. ISO-8601 в атрибуте datetime (например, "2026-12-15T14:30:00+05:00"):
+    // при наличии часового пояса конвертируем в локальное время телефона.
+    final dtAttr = (el.attributes['datetime'] ?? '').trim();
+    if (dtAttr.isNotEmpty) {
+      final hasTime = clockRe.hasMatch(dtAttr);
+      final parsed = DateTime.tryParse(dtAttr.replaceFirst(' ', 'T'));
+      if (parsed != null && hasTime) {
+        final hasTz = parsed.isUtc || RegExp(r'[+-]\d{2}:?\d{2}$').hasMatch(dtAttr);
+        final dt = hasTz ? parsed.toLocal() : parsed;
+        final dd = dt.day.toString().padLeft(2, '0');
+        final mm = dt.month.toString().padLeft(2, '0');
+        final hh = dt.hour.toString().padLeft(2, '0');
+        final mi = dt.minute.toString().padLeft(2, '0');
+        return ('$dd.$mm.${dt.year}', '$hh:$mi');
+      }
+    }
+
+    String date = raw;
+    String clock = '';
+
+    // 2. Время прямо в тексте тега <time> («15.12.2026 14:30», «15.12.2026, 14:30», «15.12.2026 в 14:30»).
+    final textClock = clockRe.firstMatch(raw);
+    if (textClock != null) {
+      clock = _padClock(textClock.group(1)!);
+      final textDate = dateRe.firstMatch(raw);
+      date = textDate != null
+          ? textDate.group(1)!
+          : raw
+              .replaceFirst(textClock.group(0)!, '')
+              .replaceAll(RegExp(r'[\s,·•в]+$'), '')
+              .replaceAll(RegExp(r'^[\s,·•]+'), '')
+              .trim();
+    }
+
+    // 3. Запасной вариант — атрибут title="15.12.2026 14:30".
+    if (clock.isEmpty) {
+      final titleAttr = (el.attributes['title'] ?? '').trim();
+      final m = clockRe.firstMatch(titleAttr);
+      if (m != null) clock = _padClock(m.group(1)!);
+    }
+
+    return (date, clock);
+  }
+
+  static String _padClock(String hhmm) {
+    final parts = hhmm.split(':');
+    if (parts.length != 2) return hhmm;
+    return '${parts[0].padLeft(2, '0')}:${parts[1].padLeft(2, '0')}';
   }
 
   // ─────────────────────────── чаты ───────────────────────────

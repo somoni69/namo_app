@@ -553,13 +553,22 @@ class CatalogOptions {
   );
 }
 
-/// Событие из «Уведомлений» кабинета: текст, дата, куда ведёт и новое ли оно.
+/// Событие из «Уведомлений» кабинета: текст, дата, время, куда ведёт и новое ли оно.
 class NotificationItem {
-  const NotificationItem({required this.text, required this.date, required this.href, required this.isNew});
+  const NotificationItem({
+    required this.text,
+    required this.date,
+    this.time = '',
+    required this.href,
+    required this.isNew,
+  });
   final String text;
 
   /// «15.12.2026», как на сайте.
   final String date;
+
+  /// «14:32», если сайт отдаёт время в тексте `<time>` или в атрибутах `datetime`/`title`.
+  final String time;
   final String href;
   final bool isNew;
 }

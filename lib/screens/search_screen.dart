@@ -7,10 +7,10 @@ import '../api/models.dart';
 import '../api/namo_api.dart';
 import '../api/site_http.dart' show SiteException;
 import '../config.dart';
-import '../nav.dart';
 import '../ui/author_tile.dart';
 import '../ui/day_calendar.dart';
 import '../ui/kit.dart';
+import '../ui/promo_banners.dart';
 
 /// Поиск: строка поиска с кнопкой фильтров, промо-баннеры и сетка авторов — каталог сайта.
 class SearchScreen extends StatefulWidget {
@@ -23,6 +23,7 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   final _q = TextEditingController();
   final _scroll = ScrollController();
+  final _promosKey = GlobalKey<PromoBannersState>();
   Timer? _debounce;
   CatalogFilter _f = const CatalogFilter(kind: 'model');
   CatalogOptions _opts = CatalogOptions.fallback;
@@ -157,7 +158,10 @@ class _SearchScreenState extends State<SearchScreen> {
         bottom: false,
         child: RefreshIndicator(
           color: Brand.red,
-          onRefresh: () => _load(reset: true),
+          onRefresh: () => Future.wait([
+            _load(reset: true),
+            _promosKey.currentState?.reload() ?? Future<void>.value(),
+          ]),
           child: CustomScrollView(
             controller: _scroll,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -201,8 +205,11 @@ class _SearchScreenState extends State<SearchScreen> {
                   ),
                 ),
               ),
-              const SliverToBoxAdapter(
-                child: Padding(padding: EdgeInsets.only(top: 14), child: _PromoBanners()),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: PromoBanners(key: _promosKey),
+                ),
               ),
               SliverToBoxAdapter(
                 child: Padding(
@@ -547,185 +554,6 @@ class _FilterSheetState extends State<_FilterSheet> {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Промо-баннеры над выдачей — из CRM (/api/promos?place=catalog). Пока баннеров нет — заглушка
-/// «Здесь может быть ваше объявление» → поддержка. Слайды листаются сами каждые 5 секунд.
-/// Просмотры и нажатия считает сайт: показанный баннер — /api/promos/seen, нажатие — переход через `/go/promo/<id>`.
-class _PromoBanners extends StatefulWidget {
-  const _PromoBanners();
-
-  @override
-  State<_PromoBanners> createState() => _PromoBannersState();
-}
-
-class _PromoBannersState extends State<_PromoBanners> {
-  static const _stub = [
-    Promo(title: 'Здесь может быть ваше объявление', text: 'Расскажите о бренде авторам NAMO', href: '/support'),
-  ];
-
-  List<Promo> _items = _stub;
-  final _page = PageController();
-  Timer? _auto;
-  int _at = 0;
-
-  /// Баннеры, о показе которых сайт уже знает (за этот заход на экран).
-  final _seen = <int>{};
-
-  @override
-  void initState() {
-    super.initState();
-    NamoApi.promos().then((list) {
-      if (!mounted || list.isEmpty) return;
-      setState(() => _items = list);
-      _markSeen(0);
-      _startAuto();
-    });
-  }
-
-  void _startAuto() {
-    _auto?.cancel();
-    if (_items.length < 2) return;
-    _auto = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (!_page.hasClients) return;
-      _page.animateToPage(
-        (_at + 1) % _items.length,
-        duration: const Duration(milliseconds: 420),
-        curve: Curves.easeOutCubic,
-      );
-    });
-  }
-
-  void _markSeen(int i) {
-    final id = i < _items.length ? _items[i].id : null;
-    if (id != null && _seen.add(id)) unawaited(NamoApi.promoSeen([id]));
-  }
-
-  Future<void> _open(Promo p) async {
-    final go = p.id == null ? p.href : await NamoApi.promoGo(p.href);
-    if (mounted) await Nav.open(context, go);
-  }
-
-  @override
-  void dispose() {
-    _auto?.cancel();
-    _page.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        SizedBox(
-          height: 132,
-          child: PageView.builder(
-            controller: _page,
-            itemCount: _items.length,
-            onPageChanged: (i) {
-              setState(() => _at = i);
-              _markSeen(i);
-            },
-            itemBuilder: (context, i) => Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Ui.pad),
-              child: _PromoCard(item: _items[i], onTap: () => _open(_items[i])),
-            ),
-          ),
-        ),
-        if (_items.length > 1)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (var i = 0; i < _items.length; i++)
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    margin: const EdgeInsets.symmetric(horizontal: 3),
-                    width: i == _at ? 18 : 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: i == _at ? Brand.ink : Brand.line,
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _PromoCard extends StatelessWidget {
-  const _PromoCard({required this.item, required this.onTap});
-  final Promo item;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final image = item.image;
-    return Material(
-      color: Brand.ink,
-      borderRadius: BorderRadius.circular(18),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Есть картинка — она фоном, снизу слева затемнение, чтобы текст читался.
-            if (image != null) ...[
-              NetImage(image),
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                    colors: [Color(0xE60B0B0C), Color(0x660B0B0C)],
-                  ),
-                ),
-              ),
-            ],
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Tag('Реклама', color: Colors.white, bg: Brand.red),
-                        const SizedBox(height: 10),
-                        Text(
-                          item.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: BrandText.display(size: 18, weight: 800, color: Colors.white),
-                        ),
-                        if (item.text.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            item.text,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: BrandText.body(size: 13, color: const Color(0xB3FFFFFF)),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  const Icon(Icons.arrow_forward_rounded, color: Colors.white),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
     );

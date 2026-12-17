@@ -6,7 +6,6 @@ import '../config.dart';
 import '../nav.dart';
 import '../pay/pay_flow.dart';
 import '../ui/kit.dart';
-import '../push/push_service.dart';
 import 'login_screen.dart';
 import '../ui/dialogs.dart';
 
@@ -287,12 +286,6 @@ class _Cabinet extends StatelessWidget {
             ),
           ],
           _Item(
-            icon: Icons.notifications_none_rounded,
-            title: 'Уведомления',
-            valueFuture: PushService.instance.notificationsEnabled(),
-            onTap: () => onOpen('/me/notifications', 'Уведомления'),
-          ),
-          _Item(
             icon: Icons.more_horiz_rounded,
             title: 'Настройки и помощь',
             onTap: () => onOpen('/me/settings', 'Настройки'),
@@ -381,14 +374,11 @@ class _TopCard extends StatelessWidget {
 }
 
 class _Item extends StatelessWidget {
-  const _Item({required this.icon, required this.title, required this.onTap, this.last = false, this.valueFuture});
+  const _Item({required this.icon, required this.title, required this.onTap, this.last = false});
   final IconData icon;
   final String title;
   final VoidCallback onTap;
   final bool last;
-
-  /// Подпись справа серым, как в макете («Включены»).
-  final Future<bool?>? valueFuture;
 
   @override
   Widget build(BuildContext context) {
@@ -406,13 +396,6 @@ class _Item extends StatelessWidget {
             Expanded(
               child: Text(title, style: BrandText.body(size: 17, color: Brand.ink, weight: 500)),
             ),
-            if (valueFuture != null)
-              FutureBuilder<bool?>(
-                future: valueFuture,
-                builder: (context, snap) => snap.data == null
-                    ? const SizedBox()
-                    : Text(snap.data! ? 'Включены' : 'Выключены', style: BrandText.body(size: 15, color: Brand.ink3)),
-              ),
           ],
         ),
       ),

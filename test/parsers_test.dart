@@ -63,18 +63,43 @@ void main() {
     expect(c.tallPhoto, '/img/12/0.jpg?v=abc&w=1000');
   });
 
-  test('уведомления: текст без даты, дата отдельно, новые', () {
+  test('уведомления: текст без даты, дата и время отдельно, новые', () {
     const html = '<ul class="list"><li class="is-new"><a class="list-link" href="/p/5"><svg></svg>'
         '<span><span class="sr">Новое:</span> Анкета опубликована. Изменения уже на сайте.</span>'
-        '<time>15.12.2026</time></a></li><li><a class="list-link" href="/me"><span>Запрос #3: в работе</span>'
-        '<time>14.12.2026</time></a></li></ul>';
+        '<time class="list-when" datetime="2026-12-15T14:30:00+05:00">15.12.2026 14:30</time></a></li>'
+        '<li><a class="list-link" href="/me"><span>Запрос #3: в работе</span>'
+        '<time>14.12.2026, 9:05</time></a></li>'
+        '<li><a class="list-link" href="/me/chats/1"><span>Новое сообщение</span>'
+        '<time datetime="2026-12-16 18:40:00">16.12.2026</time></a></li>'
+        '<li><a class="list-link" href="/me/chats/2"><span>Ответ бренда</span>'
+        '<time title="17.12.2026 10:15">17.12.2026</time></a></li>'
+        '<li><a class="list-link" href="/me/old"><span>Старое событие</span>'
+        '<time>10.12.2026</time></a></li></ul>';
     final n = Parse.notifications(Parse.doc(html));
-    expect(n.length, 2);
-    expect(n.first.text, 'Анкета опубликована. Изменения уже на сайте.');
-    expect(n.first.date, '15.12.2026');
-    expect(n.first.isNew, isTrue);
-    expect(n.last.href, '/me');
-    expect(n.last.isNew, isFalse);
+    final expectedLocal = DateTime.parse('2026-12-15T14:30:00+05:00').toLocal();
+    final expDate =
+        '${expectedLocal.day.toString().padLeft(2, '0')}.${expectedLocal.month.toString().padLeft(2, '0')}.${expectedLocal.year}';
+    final expTime = '${expectedLocal.hour.toString().padLeft(2, '0')}:${expectedLocal.minute.toString().padLeft(2, '0')}';
+
+    expect(n.length, 5);
+    expect(n[0].text, 'Анкета опубликована. Изменения уже на сайте.');
+    expect(n[0].date, expDate);
+    expect(n[0].time, expTime);
+    expect(n[0].isNew, isTrue);
+
+    expect(n[1].date, '14.12.2026');
+    expect(n[1].time, '09:05');
+    expect(n[1].href, '/me');
+    expect(n[1].isNew, isFalse);
+
+    expect(n[2].date, '16.12.2026');
+    expect(n[2].time, '18:40');
+
+    expect(n[3].date, '17.12.2026');
+    expect(n[3].time, '10:15');
+
+    expect(n[4].date, '10.12.2026');
+    expect(n[4].time, isEmpty);
   });
 
   test('имя без значка «Статистика подтверждена»', () {
