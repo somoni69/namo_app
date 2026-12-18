@@ -180,6 +180,25 @@ abstract final class NamoApi {
     return Parse.me(res.url, Parse.doc(res.body));
   }
 
+  // ─────────────── счётчики (чаты и уведомления раздельно) ───────────────
+
+  /// Лёгкий JSON `/me/news`: непрочитанные сообщения чатов (`chats`) и уведомления (`notes`)
+  /// раздельно, без двойного счёта — как на сайте.
+  static Future<({int chats, int notes})?> news() async {
+    try {
+      final res = await _http.get('/me/news', json: true);
+      if (res.status == 401 || !res.ok) return null;
+      final j = res.json;
+      if (j['ok'] != true) return null;
+      return (
+        chats: (j['chats'] as num?)?.toInt() ?? 0,
+        notes: (j['notes'] as num?)?.toInt() ?? 0,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   // ─────────────── чаты ───────────────
 
   static Future<List<ChatRow>> chats() async {
@@ -491,7 +510,12 @@ class Session extends ChangeNotifier {
 
   Me? me;
   bool loaded = false;
+
+  /// Непрочитанные сообщения в чатах (только чаты, без уведомлений).
   int unread = 0;
+
+  /// Непрочитанные уведомления кабинета (только уведомления, без сообщений чатов).
+  int unreadNotes = 0;
   final Set<String> favs = {};
   Timer? _poll;
 
@@ -530,13 +554,24 @@ class Session extends ChangeNotifier {
 
   Future<void> refreshUnread() async {
     if (me == null) {
-      if (unread != 0) {
+      if (unread != 0 || unreadNotes != 0) {
         unread = 0;
+        unreadNotes = 0;
         notifyListeners();
       }
       return;
     }
     try {
+      final counts = await NamoApi.news();
+      if (counts != null) {
+        if (counts.chats != unread || counts.notes != unreadNotes) {
+          unread = counts.chats;
+          unreadNotes = counts.notes;
+          notifyListeners();
+        }
+        return;
+      }
+      // Запасной путь, если /me/news временно недоступен: считаем хотя бы чаты.
       final rows = await NamoApi.chats();
       final n = rows.fold<int>(0, (s, r) => s + r.unread);
       if (n != unread) {

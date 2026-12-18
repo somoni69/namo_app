@@ -14,6 +14,7 @@ import '../pay/pay_flow.dart';
 import '../ui/day_calendar.dart';
 import '../ui/kit.dart';
 import '../web/external.dart';
+import 'home_shell.dart';
 import 'login_screen.dart';
 import '../ui/dialogs.dart';
 
@@ -376,6 +377,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               switch (v) {
                 case 'profile':
                   Nav.open(context, _head!.profileUrl!);
+                case 'others':
+                  HomeShell.go(1, popToRoot: context);
                 case 'agree':
                   _dealAct('agree');
                 case 'day':
@@ -388,6 +391,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             },
             itemBuilder: (_) => [
               if (_head?.profileUrl != null) const PopupMenuItem(value: 'profile', child: Text('Анкета автора')),
+              if (Session.instance.me?.isBrand == true)
+                const PopupMenuItem(value: 'others', child: Text('Другие кандидаты')),
               if (_status == 'open' && !_needPay && _deal == 'none')
                 const PopupMenuItem(value: 'agree', child: Text('Мы договорились')),
               if (_canPropose) PopupMenuItem(value: 'day', child: Text(_proposeLabel)),

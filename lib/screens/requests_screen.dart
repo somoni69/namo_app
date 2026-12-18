@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
@@ -72,14 +74,17 @@ class _RequestsScreenState extends State<RequestsScreen> {
           children: [
             PageTitle(
               'Заявки',
-              action: IconButton(
-                tooltip: 'Уведомления',
-                icon: const Icon(Icons.notifications_none_rounded, color: Brand.ink, size: 28),
-                onPressed: () async {
-                  if (await LoginScreen.show(context) && context.mounted) {
-                    await Nav.open(context, '/me/notifications', title: 'Уведомления');
-                  }
-                },
+              action: ListenableBuilder(
+                listenable: Session.instance,
+                builder: (context, _) => NotificationBell(
+                  count: Session.instance.unreadNotes,
+                  onPressed: () async {
+                    if (await LoginScreen.show(context) && context.mounted) {
+                      await Nav.open(context, '/me/notifications', title: 'Уведомления');
+                      unawaited(Session.instance.refreshUnread());
+                    }
+                  },
+                ),
               ),
             ),
             Padding(
@@ -165,6 +170,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
         itemBuilder: (context, i) {
           final r = me.replies[i];
           final good = r.code == 'picked' || r.code == 'published';
+          final closed = r.code == 'removed';
           return InkWell(
             onTap: () => Nav.open(context, r.href),
             child: Column(
@@ -182,7 +188,9 @@ class _RequestsScreenState extends State<RequestsScreen> {
                   Row(
                     children: [
                       Icon(
-                        good ? Icons.check_rounded : Icons.schedule_rounded,
+                        good
+                            ? Icons.check_rounded
+                            : (closed ? Icons.info_outline_rounded : Icons.schedule_rounded),
                         size: 18,
                         color: good ? Ui.green : Brand.ink3,
                       ),
@@ -190,7 +198,11 @@ class _RequestsScreenState extends State<RequestsScreen> {
                       Expanded(
                         child: Text(
                           r.status,
-                          style: BrandText.body(size: 14.5, weight: 700, color: good ? Ui.green : Brand.ink2),
+                          style: BrandText.body(
+                            size: 14.5,
+                            weight: 700,
+                            color: good ? Ui.green : (closed ? Brand.ink3 : Brand.ink2),
+                          ),
                         ),
                       ),
                     ],

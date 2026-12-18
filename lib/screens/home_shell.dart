@@ -163,8 +163,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
           ),
           bottomNavigationBar: ListenableBuilder(
             listenable: Session.instance,
-            builder: (context, _) =>
-                _BottomBar(index: _tab, dark: dark, unread: Session.instance.unread, onTap: _select),
+            builder: (context, _) => _BottomBar(
+              index: _tab,
+              dark: dark,
+              unread: Session.instance.unread,
+              unreadNotes: Session.instance.unreadNotes,
+              onTap: _select,
+            ),
           ),
         ),
       ),
@@ -192,11 +197,18 @@ class _TabFade extends StatelessWidget {
 
 /// Нижнее меню «expanding label»: у вкладок только иконки, выбранная раскрывается в плашку с подписью.
 class _BottomBar extends StatelessWidget {
-  const _BottomBar({required this.index, required this.dark, required this.unread, required this.onTap});
+  const _BottomBar({
+    required this.index,
+    required this.dark,
+    required this.unread,
+    required this.unreadNotes,
+    required this.onTap,
+  });
 
   final int index;
   final bool dark;
   final int unread;
+  final int unreadNotes;
   final ValueChanged<int> onTap;
 
   /// Иконки по смыслу вкладок: контур в покое, заливка у выбранной.
@@ -231,7 +243,10 @@ class _BottomBar extends StatelessWidget {
                     label: _items[i].$3,
                     selected: i == index,
                     dark: dark,
-                    badge: i == 3 ? unread : 0,
+                    // Цифры раздельно без двойного счёта (как в шапке сайта):
+                    // на «Чате» — только сообщения, на «Профиле» — только уведомления.
+                    badge: i == 3 ? unread : (i == 4 ? unreadNotes : 0),
+                    badgeNoun: i == 3 ? 'новых сообщений' : 'новых уведомлений',
                     bg: bg,
                     onTap: () => onTap(i),
                   ),
@@ -251,6 +266,7 @@ class _Tab extends StatelessWidget {
     required this.selected,
     required this.dark,
     required this.badge,
+    required this.badgeNoun,
     required this.bg,
     required this.onTap,
   });
@@ -260,6 +276,7 @@ class _Tab extends StatelessWidget {
   final bool selected;
   final bool dark;
   final int badge;
+  final String badgeNoun;
   final Color bg;
   final VoidCallback onTap;
 
@@ -273,7 +290,7 @@ class _Tab extends StatelessWidget {
     return Semantics(
       selected: selected,
       button: true,
-      label: label + (badge > 0 ? ', новых: $badge' : ''),
+      label: label + (badge > 0 ? ', $badgeNoun: $badge' : ''),
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -313,7 +330,7 @@ class _Tab extends StatelessWidget {
                         ),
                         alignment: Alignment.center,
                         child: Text(
-                          badge > 99 ? '99+' : '$badge',
+                          formatBadgeCount(badge),
                           style: BrandText.body(size: 10.5, weight: 800, color: Colors.white).copyWith(height: 1),
                         ),
                       ),

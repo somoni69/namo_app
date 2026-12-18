@@ -21,12 +21,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
   List<ChatRow>? _rows;
   String? _error;
   bool _wasLoggedIn = false;
+  int _lastUnread = 0;
 
   @override
   void initState() {
     super.initState();
     Session.instance.addListener(_onSession);
     _wasLoggedIn = Session.instance.loggedIn;
+    _lastUnread = Session.instance.unread;
     _load();
   }
 
@@ -38,10 +40,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   void _onSession() {
     final now = Session.instance.loggedIn;
+    final unread = Session.instance.unread;
     if (now != _wasLoggedIn) {
       _wasLoggedIn = now;
+      _lastUnread = unread;
       _load();
-    } else if (now && mounted) {
+    } else if (now && unread != _lastUnread && mounted) {
+      _lastUnread = unread;
       // пришло новое сообщение — список обновится тихо
       _load(quiet: true);
     }

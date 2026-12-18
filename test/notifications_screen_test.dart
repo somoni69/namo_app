@@ -2,8 +2,29 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:namo_app/api/models.dart';
 import 'package:namo_app/screens/notifications_screen.dart';
+import 'package:namo_app/ui/kit.dart';
 
 void main() {
+  group('formatBadgeCount', () {
+    test('показывает число до 9 и 9+ начиная с 10', () {
+      expect(formatBadgeCount(1), '1');
+      expect(formatBadgeCount(9), '9');
+      expect(formatBadgeCount(10), '9+');
+      expect(formatBadgeCount(42), '9+');
+    });
+  });
+
+  testWidgets('NotificationBell скрывает бейдж при 0 и показывает 9+ при >9', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: NotificationBell(count: 0, onPressed: () {}))));
+    expect(find.text('0'), findsNothing);
+
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: NotificationBell(count: 3, onPressed: () {}))));
+    expect(find.text('3'), findsOneWidget);
+
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: NotificationBell(count: 12, onPressed: () {}))));
+    expect(find.text('9+'), findsOneWidget);
+  });
+
   group('formatNotificationStamp', () {
     final now = DateTime(2026, 12, 17, 10, 30);
 

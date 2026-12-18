@@ -948,7 +948,9 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
   Widget _button(dom.Element b, _FormState? form) {
     final label = _text(b);
     if (label.isEmpty) return const SizedBox.shrink();
-    final red = b.classes.contains('btn-red') || (b.attributes['type'] ?? 'submit') == 'submit' && b.classes.contains('btn-lg');
+    final hasRedSibling = form != null && form.element.querySelector('.btn-red') != null;
+    final red = b.classes.contains('btn-red') ||
+        (!hasRedSibling && (b.attributes['type'] ?? 'submit') == 'submit' && b.classes.contains('btn-lg'));
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Btn(

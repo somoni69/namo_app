@@ -56,9 +56,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     'Профиль',
                     action: me == null
                         ? null
-                        : IconButton(
-                            tooltip: 'Уведомления',
-                            icon: const Icon(Icons.notifications_none_rounded, color: Brand.ink, size: 28),
+                        : NotificationBell(
+                            count: s.unreadNotes,
                             onPressed: () => _open('/me/notifications', 'Уведомления'),
                           ),
                   ),

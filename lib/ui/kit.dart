@@ -500,6 +500,56 @@ class Loading extends StatelessWidget {
   );
 }
 
+/// Подпись красного счётчика (как на сайте: больше 9 → «9+»).
+String formatBadgeCount(int count) => count > 9 ? '9+' : '$count';
+
+/// Кнопка колокольчика «Уведомления» в шапке экранов с красным счётчиком непрочитанных.
+class NotificationBell extends StatelessWidget {
+  const NotificationBell({super.key, required this.count, required this.onPressed});
+
+  final int count;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = count > 0 ? 'Уведомления, новых: $count' : 'Уведомления';
+    return Semantics(
+      button: true,
+      label: label,
+      child: IconButton(
+        tooltip: 'Уведомления',
+        onPressed: onPressed,
+        icon: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            const Icon(Icons.notifications_none_rounded, color: Brand.ink, size: 28),
+            if (count > 0)
+              Positioned(
+                right: -6,
+                top: -4,
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 18),
+                  height: 18,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  decoration: BoxDecoration(
+                    color: Brand.red,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: Brand.studio, width: 1.5),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    formatBadgeCount(count),
+                    style: BrandText.body(size: 10.5, weight: 800, color: Colors.white).copyWith(height: 1),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Короткое сообщение снизу — тёмная «таблетка», см. [Notice.toast].
 void toast(BuildContext context, String text) => Notice.toast(context, text);
 

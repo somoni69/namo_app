@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
@@ -81,6 +83,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       final load = widget.loader ?? NamoApi.notifications;
       final r = await load();
       if (mounted) setState(() => _items = r);
+      // Открытие /me/notifications ставит cookie nseen на сервере — сразу сбрасываем бейдж уведомлений.
+      if (widget.loader == null) unawaited(Session.instance.refreshUnread());
     } on NeedLogin {
       if (!mounted) return;
       if (await LoginScreen.show(context, reason: 'Войдите, чтобы видеть уведомления') && mounted) {

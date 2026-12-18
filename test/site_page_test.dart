@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:namo_app/api/parsers.dart';
 import 'package:namo_app/page/site_page.dart';
+import 'package:namo_app/ui/kit.dart';
 
 // Форма — как «Настройки» на сайте (dash_settings.html, данные выдуманы).
 const _html = '''
@@ -83,5 +84,44 @@ void main() {
     await tester.pumpAndSettle();
     expect(sent.single.action, '/me/delete');
     expect(sent.single.fields.map((e) => '${e.key}=${e.value}'), ['reason=переезжаю']);
+  });
+
+  testWidgets('отклик на заявку: две кнопки выбора пола отправляют gender=f/m с правильными стилями', (tester) async {
+    const replyHtml = '''
+<section class="ad-card">
+  <p>В анкете не указан пол — выберите, и отклик уйдёт.</p>
+  <form class="ad-card-act" method="post" action="/b/42/reply">
+    <button class="btn btn-red btn-lg" type="submit" name="gender" value="f">Я девушка</button>
+    <button class="btn btn-lg" type="submit" name="gender" value="m">Я парень</button>
+  </form>
+</section>''';
+    final root = Parse.doc(replyHtml).querySelector('.ad-card')!;
+    final sent = <SiteFormSubmit>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SiteHtmlView(
+          root: root,
+          base: Uri.parse('https://namo.tj/b/42/reply'),
+          cookie: '',
+          onLink: (_) async {},
+          onSubmit: (s) async => sent.add(s),
+        ),
+      ),
+    ));
+
+    final btns = tester.widgetList<Btn>(find.byType(Btn)).toList();
+    expect(btns, hasLength(2));
+    expect(btns[0].kind, BtnKind.red);
+    expect(btns[1].kind, BtnKind.outline);
+
+    await tester.tap(find.text('Я девушка'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Я парень'));
+    await tester.pumpAndSettle();
+
+    expect(sent, hasLength(2));
+    expect(sent[0].action, '/b/42/reply');
+    expect(sent[0].fields.map((e) => '${e.key}=${e.value}'), ['gender=f']);
+    expect(sent[1].fields.map((e) => '${e.key}=${e.value}'), ['gender=m']);
   });
 }
