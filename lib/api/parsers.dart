@@ -392,6 +392,18 @@ abstract final class Parse {
       );
     }
 
+    CabinetLink? payProfile;
+    for (final todo in d.querySelectorAll('.todos .todo')) {
+      final link = todo.querySelector('a[href="/me/creator/profile"]');
+      if (link == null) continue;
+      payProfile = CabinetLink(
+        _t(todo.querySelector('b')),
+        link.attributes['href'] ?? '/me/creator/profile',
+        hint: _t(todo.querySelector('small')),
+      );
+      break;
+    }
+
     final headText = head?.querySelector('.dash-head-who p');
     return Me(
       role: role,
@@ -404,6 +416,7 @@ abstract final class Parse {
       tips: tips,
       replies: replies,
       payTop: top,
+      payProfile: payProfile,
       hasProfile: profileUrl != null || (role == 'creator' && d.querySelector('.empty a[href="/add"]') == null),
     );
   }

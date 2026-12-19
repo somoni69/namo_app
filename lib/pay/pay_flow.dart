@@ -19,6 +19,18 @@ import '../ui/dialogs.dart';
 ///    `/pay/state/<ключ>;` 4) «Оплата прошла» → дальше (data-pay-next).
 abstract final class PayFlow {
   static Future<void> start(BuildContext context, ContactAction a, {Map<String, String> form = const {}}) async {
+    final readyToken = a.payToken;
+    if (readyToken != null && readyToken.isNotEmpty) {
+      await openToken(
+        context,
+        readyToken,
+        title: a.payTitle,
+        amount: a.amount,
+        payDone: a.payDone,
+        next: a.href,
+      );
+      return;
+    }
     final payUrl = a.payUrl;
     if (payUrl == null || payUrl.isEmpty) {
       await Nav.open(context, a.href);
@@ -87,16 +99,39 @@ abstract final class PayFlow {
     }
   }
 
-  /// Оплата по готовому ключу (ссылка из уведомления или бота).
-  static Future<void> openToken(BuildContext context, String token) async {
-    final st = await _waitPayment(context, token, 'Оплата', 0);
-    if (!context.mounted) return;
-    if (st == 'paid') {
-      await Session.instance.refresh();
-      if (context.mounted) toast(context, 'Оплата прошла успешно');
-    } else if (st == 'closed' || st == 'notfound') {
-      await _fail(context, 'Эта ссылка на оплату больше не действует.');
+  /// Оплата по готовому ключу (ссылка из уведомления, бота или `data-pay-token`).
+  /// Возвращает итоговый статус: `paid` | `closed` | `notfound` | `wait`.
+  static Future<String> openToken(
+    BuildContext context,
+    String token, {
+    String title = 'Оплата',
+    int amount = 0,
+    String payDone = '',
+    String? next,
+  }) async {
+    final status = await _waitPayment(context, token, title, amount);
+    if (!context.mounted) return status ?? 'wait';
+    var st = status ?? 'wait';
+    if (st == 'wait') {
+      try {
+        st = await NamoApi.payState(token);
+      } catch (_) {}
     }
+    if (!context.mounted) return st;
+    switch (st) {
+      case 'paid':
+        if (payDone.isNotEmpty || title != 'Оплата' || (next != null && next.isNotEmpty)) {
+          await _showDone(context, title: title, amount: amount, payDone: payDone, next: next);
+        } else {
+          await Session.instance.refresh();
+          if (context.mounted) toast(context, 'Оплата прошла успешно');
+        }
+      case 'closed' || 'notfound':
+        await _fail(context, 'Эта ссылка на оплату больше не действует.');
+      default:
+        toast(context, 'Оплата пока не прошла. Если вы уже оплатили, подождите минуту.');
+    }
+    return st;
   }
 
   /// SmartPay открывается в браузере поверх приложения (не WebView: проверка «не робот»
@@ -163,7 +198,16 @@ abstract final class PayFlow {
     );
   }
 
-  static Future<void> _done(BuildContext context, ContactAction a, int amount) async {
+  static Future<void> _done(BuildContext context, ContactAction a, int amount) =>
+      _showDone(context, title: a.payTitle, amount: amount, payDone: a.payDone, next: a.href);
+
+  static Future<void> _showDone(
+    BuildContext context, {
+    required String title,
+    required int amount,
+    required String payDone,
+    String? next,
+  }) async {
     await showModalBottomSheet<void>(
       context: context,
       isDismissible: false,
@@ -181,7 +225,7 @@ abstract final class PayFlow {
               Text('Оплата прошла успешно', style: BrandText.display(size: 24, weight: 900)),
               const SizedBox(height: 6),
               Text(
-                [a.payTitle + (amount > 0 ? ', $amount сомони' : ''), if (a.payDone.isNotEmpty) a.payDone].join('. '),
+                [title + (amount > 0 ? ', $amount сомони' : ''), if (payDone.isNotEmpty) payDone].join('. '),
                 style: BrandText.body(size: 15),
               ),
               const SizedBox(height: 20),
@@ -192,7 +236,7 @@ abstract final class PayFlow {
       ),
     );
     await Session.instance.refresh();
-    if (context.mounted) await Nav.open(context, a.href);
+    if (next != null && next.isNotEmpty && context.mounted) await Nav.open(context, next);
   }
 
   static Future<void> _fail(BuildContext context, String why, {String? go}) async {

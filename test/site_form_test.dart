@@ -109,5 +109,57 @@ void main() {
     expect(st.code, 'published');
     expect(st.editUrl, '/add/model?edit=12');
     expect(st.publicUrl, '/p/12');
+    expect(st.pay, isNull);
+    expect(st.drop, isNull);
+  });
+
+  test('страница «Моя анкета»: unpaid с оплатой и удалением', () {
+    final st = MyProfileState.parse(Parse.doc('''
+<section class="dash-main">
+<header class="dash-head"><div><h1>Моя анкета</h1></div></header>
+<section class="panel"><div class="block">
+  <p><span class="st st-unpaid">Ждёт оплаты</span></p>
+  <p class="meta">Анкета #42, 18.12.2026</p>
+  <p>Модератор одобрил анкету. Осталось оплатить размещение — <b>9 сомони</b>, один раз и без срока. Оплатить нужно до 21.12.2026 12:00, иначе анкета снимется.</p>
+  <div class="row-btns">
+    <a class="btn btn-red" href="/pay/tok_1234567890abcdefghij" data-pay-token="tok_1234567890abcdefghij" data-pay-next="/me/creator/profile" data-pay-title="Размещение анкеты" data-pay-sum="9" data-pay-done="Анкета выходит." data-pay-now>Оплатить 9 сомони</a>
+    <form method="post" action="/me/creator/profile/drop" data-confirm="Удалить анкету? Оплачивать её не придётся." data-confirm-ok="Да, удалить">
+      <input type="hidden" name="id" value="42"><button class="btn" type="submit">Удалить</button>
+    </form>
+  </div>
+</div></section></section>'''));
+    expect(st.code, 'unpaid');
+    expect(st.status, 'Ждёт оплаты');
+    expect(st.editUrl, isNull);
+    expect(st.text, contains('9 сомони'));
+    expect(st.pay, isNotNull);
+    expect(st.pay!.payToken, 'tok_1234567890abcdefghij');
+    expect(st.pay!.payTitle, 'Размещение анкеты');
+    expect(st.pay!.amount, 9);
+    expect(st.pay!.payDone, 'Анкета выходит.');
+    expect(st.pay!.label, 'Оплатить 9 сомони');
+    expect(st.pay!.href, '/me/creator/profile');
+    expect(st.drop, isNotNull);
+    expect(st.drop!.id, '42');
+    expect(st.drop!.action, '/me/creator/profile/drop');
+    expect(st.drop!.label, 'Удалить');
+    expect(st.drop!.confirm, 'Удалить анкету? Оплачивать её не придётся.');
+    expect(st.drop!.confirmOk, 'Да, удалить');
+  });
+
+  test('страница «Моя анкета»: после нажатия «Удалить» (?dropping=1)', () {
+    final st = MyProfileState.parse(Parse.doc('''
+<section class="dash-main">
+<header class="dash-head"><div><h1>Моя анкета</h1></div></header>
+<p class="msg" data-toast>Удаляем анкету: оплачивать её не нужно.</p>
+<section class="panel"><div class="block">
+  <p><span class="st st-unpaid">Ждёт оплаты</span></p>
+  <p>Анкета ждёт оплаты. Обновите страницу через минуту.</p>
+</div></section></section>'''));
+    expect(st.code, 'unpaid');
+    expect(st.notice, 'Удаляем анкету: оплачивать её не нужно.');
+    expect(st.text, 'Анкета ждёт оплаты. Обновите страницу через минуту.');
+    expect(st.pay, isNull);
+    expect(st.drop, isNull);
   });
 }

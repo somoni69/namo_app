@@ -11,6 +11,7 @@ import '../api/site_http.dart' show SiteException;
 import '../config.dart';
 import '../nav.dart';
 import '../page/site_page.dart';
+import '../pay/pay_flow.dart';
 import '../ui/kit.dart';
 import 'author_screen.dart';
 import '../ui/dialogs.dart';
@@ -48,6 +49,7 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
   bool? _visible;
   String? _error;
   bool _saving = false;
+  bool _dropping = false;
   final _scroll = ScrollController();
 
   @override
@@ -366,32 +368,101 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
     );
   }
 
+  Future<void> _pay(ContactAction pay) async {
+    final token = pay.payToken;
+    if (token == null || token.isEmpty) return;
+    final st = await PayFlow.openToken(
+      context,
+      token,
+      title: pay.payTitle,
+      amount: pay.amount,
+      payDone: pay.payDone,
+    );
+    if (!mounted) return;
+    if (st == 'paid' || st == 'closed' || st == 'notfound') {
+      await _load();
+    }
+  }
+
+  Future<void> _drop(ProfileDropAction drop) async {
+    if (_dropping) return;
+    final q = drop.confirm.indexOf('? ');
+    final title = q > 0 ? drop.confirm.substring(0, q + 1) : drop.confirm;
+    final text = q > 0 ? drop.confirm.substring(q + 2).trim() : '';
+    final ok = await confirmDialog(
+      context,
+      icon: Icons.delete_outline_rounded,
+      title: title,
+      text: text,
+      ok: drop.confirmOk,
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    setState(() => _dropping = true);
+    try {
+      final st = await NamoApi.dropUnpaidProfile(drop.id, action: drop.action);
+      if (!mounted) return;
+      setState(() => _state = st);
+      toast(context, st.notice.isNotEmpty ? st.notice : 'Удаляем анкету: оплачивать её не нужно.');
+      unawaited(Session.instance.refresh());
+    } on NeedLogin {
+      if (mounted) Navigator.of(context).maybePop();
+    } on SiteException catch (e) {
+      if (mounted) toast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _dropping = false);
+    }
+  }
+
   Widget _noForm(MyProfileState st) {
     final edit = st.editUrl;
-    return ListView(
-      padding: const EdgeInsets.all(Ui.pad),
-      children: [
-        if (st.code.isNotEmpty)
-          _StatusCard(state: st)
-        else ...[
-          Text('Анкеты пока нет', style: BrandText.display(size: 24, weight: 900)),
-          const SizedBox(height: 8),
-          Text('По ней бренды найдут вас в каталоге. Это бесплатно.', style: BrandText.body(size: 16)),
+    final pay = st.pay;
+    final drop = st.drop;
+    final hasPayToken = pay != null && (pay.payToken ?? '').isNotEmpty;
+    return RefreshIndicator(
+      color: Brand.red,
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(Ui.pad),
+        children: [
+          if (st.notice.isNotEmpty) _Notice(st.notice, color: Brand.ink2, bg: Brand.sheet),
+          if (st.code.isNotEmpty)
+            _StatusCard(state: st)
+          else ...[
+            Text('Анкеты пока нет', style: BrandText.display(size: 24, weight: 900)),
+            const SizedBox(height: 8),
+            Text('По ней бренды найдут вас в каталоге.', style: BrandText.body(size: 16)),
+          ],
+          const SizedBox(height: 20),
+          if (st.code == 'unpaid') ...[
+            if (hasPayToken)
+              Btn(
+                pay.label.isNotEmpty
+                    ? pay.label
+                    : (pay.amount > 0 ? 'Оплатить ${pay.amount} сомони' : 'Оплатить'),
+                onPressed: () => _pay(pay),
+              )
+            else
+              Btn('Обновить', kind: BtnKind.outline, onPressed: _load),
+            if (drop != null) ...[
+              const SizedBox(height: 10),
+              Btn(drop.label, kind: BtnKind.outline, busy: _dropping, onPressed: () => _drop(drop)),
+            ],
+          ] else if (edit != null && !edit.startsWith('/add/'))
+            Btn('Открыть бота', onPressed: () => Nav.open(context, edit))
+          else if (st.createUrl != null || st.code.isEmpty)
+            Btn('Создать анкету', onPressed: () async {
+              await Nav.open(context, '/add', title: 'Анкета');
+              await _load();
+            })
+          else if (_webPage != null)
+            Btn('Открыть на сайте', kind: BtnKind.outline, onPressed: () async {
+              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => SitePageScreen(url: _webPage!, title: 'Моя анкета')));
+              await _load();
+            }),
         ],
-        const SizedBox(height: 20),
-        if (edit != null && !edit.startsWith('/add/'))
-          Btn('Открыть бота', onPressed: () => Nav.open(context, edit))
-        else if (st.createUrl != null || st.code.isEmpty)
-          Btn('Создать анкету', onPressed: () async {
-            await Nav.open(context, '/add', title: 'Анкета');
-            await _load();
-          })
-        else if (_webPage != null)
-          Btn('Открыть на сайте', kind: BtnKind.outline, onPressed: () async {
-            await Navigator.of(context).push(MaterialPageRoute(builder: (_) => SitePageScreen(url: _webPage!, title: 'Моя анкета')));
-            await _load();
-          }),
-      ],
+      ),
     );
   }
 
@@ -1043,7 +1114,7 @@ class _StatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bad = state.code == 'fix' || state.code == 'rejected';
+    final bad = state.code == 'fix' || state.code == 'rejected' || state.code == 'unpaid';
     return _Notice(
       [state.status, state.text].where((s) => s.isNotEmpty).join('\n'),
       color: bad ? Brand.red : Brand.ink2,

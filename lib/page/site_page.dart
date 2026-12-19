@@ -378,7 +378,7 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
   }
 
   void _tapLink(dom.Element a, String href) {
-    if (a.attributes.containsKey('data-pay')) {
+    if (a.attributes.containsKey('data-pay') || (a.attributes['data-pay-token'] ?? '').isNotEmpty) {
       PayFlow.start(context, _payAction(a));
       return;
     }
@@ -392,6 +392,7 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
   ContactAction _payAction(dom.Element el, {Map<String, String> form = const {}}) => ContactAction(
         href: el.attributes['data-pay-next'] ?? el.attributes['href'] ?? widget.base.path,
         payUrl: el.attributes['data-pay'],
+        payToken: el.attributes['data-pay-token'],
         payTitle: el.attributes['data-pay-title'] ?? 'Оплата',
         payDone: el.attributes['data-pay-done'] ?? '',
         amount: int.tryParse(el.attributes['data-pay-sum'] ?? '') ?? 0,

@@ -192,6 +192,29 @@ void main() {
     expect(me.payTop!.form, {'sub': '9'});
   });
 
+  test('кабинет автора: статус unpaid и баннер оплаты размещения', () {
+    final me = Parse.me(
+      Uri.parse('https://namo.tj/me/creator'),
+      Parse.doc('''
+<header class="dash-head"><div class="dash-head-who"><span class="face">МА</span>
+  <div><h1>Мадина</h1><p><span class="st st-unpaid">Ждёт оплаты</span></p></div></div></header>
+<div class="todos">
+  <div class="todo"><div><b>Анкета одобрена: осталось оплатить размещение</b>
+    <small>После оплаты анкета сразу появится в каталоге и в Telegram-канале.</small></div>
+    <a class="btn btn-sm btn-red" href="/me/creator/profile">Оплатить</a></div>
+</div>
+'''),
+    );
+    expect(me.role, 'creator');
+    expect(me.statusCode, 'unpaid');
+    expect(me.status, 'Ждёт оплаты');
+    expect(me.hasProfile, isTrue);
+    expect(me.payProfile, isNotNull);
+    expect(me.payProfile!.title, 'Анкета одобрена: осталось оплатить размещение');
+    expect(me.payProfile!.hint, contains('сразу появится в каталоге'));
+    expect(me.payProfile!.href, '/me/creator/profile');
+  });
+
   test('фильтр каталога → адрес', () {
     const f = CatalogFilter(kind: 'model', city: 'Худжанд', fmt: 'barter', hMin: '165', verified: true);
     expect(f.toQuery(), {'kind': 'model', 'city': 'Худжанд', 'fmt': 'barter', 'h_min': '165', 'verified': '1'});

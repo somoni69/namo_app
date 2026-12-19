@@ -87,7 +87,7 @@ class _AddKindScreenState extends State<AddKindScreen> {
         padding: const EdgeInsets.fromLTRB(Ui.pad, 8, Ui.pad, 32),
         children: [
           Text(
-            'Выберите, чем занимаетесь. Анкета бесплатная: по ней бренды найдут вас в каталоге.',
+            'Выберите, чем занимаетесь: по анкете бренды найдут вас в каталоге.',
             style: BrandText.body(size: 16),
           ),
           const SizedBox(height: 22),

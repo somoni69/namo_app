@@ -98,7 +98,7 @@ class _Guest extends StatelessWidget {
                 Text('Вы автор или бренд?', style: BrandText.display(size: 22, weight: 800, color: Colors.white)),
                 const SizedBox(height: 6),
                 Text(
-                  'Автор размещает анкету бесплатно — бренды находят его в каталоге. Бренд пишет авторам и размещает объявления.',
+                  'Автор размещает анкету — бренды находят его в каталоге. Бренд пишет авторам и размещает объявления.',
                   style: BrandText.body(size: 15, color: const Color(0xE6FFFFFF)),
                 ),
                 const SizedBox(height: 16),
@@ -144,6 +144,7 @@ class _Cabinet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final published = me.statusCode == 'published' || me.status.toLowerCase().contains('опублик');
+    final unpaid = me.statusCode == 'unpaid';
     final kpis = me.kpis.where((k) => k.value.isNotEmpty).take(2).toList();
     final tip = me.tips.isNotEmpty ? me.tips.first : null;
     return Padding(
@@ -178,7 +179,11 @@ class _Cabinet extends StatelessWidget {
                     ),
                     if (me.status.isNotEmpty) ...[
                       const SizedBox(height: 8),
-                      published ? Tag(me.status) : Tag(me.status, color: Brand.ink2, bg: Brand.sheet),
+                      published
+                          ? Tag(me.status)
+                          : unpaid
+                          ? Tag(me.status, color: Brand.red, bg: Ui.redSoft)
+                          : Tag(me.status, color: Brand.ink2, bg: Brand.sheet),
                     ],
                   ],
                 ),
@@ -193,10 +198,21 @@ class _Cabinet extends StatelessWidget {
               button: 'Выбрать',
               onTap: () => onOpen('/me', 'Кабинет'),
             )
+          else if (unpaid || me.payProfile != null)
+            _RedCard(
+              title: me.payProfile?.title.isNotEmpty == true
+                  ? me.payProfile!.title
+                  : 'Анкета одобрена: осталось оплатить размещение',
+              text: me.payProfile?.hint.isNotEmpty == true
+                  ? me.payProfile!.hint
+                  : 'После оплаты анкета сразу появится в каталоге и в Telegram-канале.',
+              button: 'Оплатить',
+              onTap: () => onOpen(me.payProfile?.href ?? '/me/creator/profile', 'Моя анкета'),
+            )
           else if (me.isCreator && !me.hasProfile)
             _RedCard(
               title: 'Создайте анкету',
-              text: 'По ней бренды найдут вас в каталоге. Это бесплатно.',
+              text: 'По ней бренды найдут вас в каталоге.',
               button: 'Создать анкету',
               onTap: () => onOpen('/add', 'Анкета'),
             )

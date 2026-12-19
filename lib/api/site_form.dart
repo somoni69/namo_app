@@ -1,5 +1,7 @@
 import 'package:html/dom.dart';
 
+import 'models.dart';
+
 /// Форма анкеты автора с сайта (`/add/<вид>?edit=<id>`, шаблон add.html).
 ///
 /// Поля читаются со страницы как есть, поэтому новые вопросы сайта появятся
@@ -330,6 +332,24 @@ class SiteForm {
   }
 }
 
+/// Кнопка «Удалить» для анкеты, которая ждёт оплаты (`POST /me/creator/profile/drop`).
+class ProfileDropAction {
+  const ProfileDropAction({
+    required this.id,
+    this.action = '/me/creator/profile/drop',
+    this.label = 'Удалить',
+    this.confirm =
+        'Удалить анкету? Оплачивать её не придётся. Разместить анкету снова можно будет в любой момент, после новой проверки.',
+    this.confirmOk = 'Да, удалить',
+  });
+
+  final String id;
+  final String action;
+  final String label;
+  final String confirm;
+  final String confirmOk;
+}
+
 /// Шапка страницы «Моя анкета» (/me/creator/profile): статус и ссылка на правку.
 class MyProfileState {
   MyProfileState({
@@ -339,6 +359,9 @@ class MyProfileState {
     required this.editUrl,
     required this.publicUrl,
     required this.createUrl,
+    this.notice = '',
+    this.pay,
+    this.drop,
   });
 
   final String status;
@@ -351,6 +374,15 @@ class MyProfileState {
   final String? editUrl;
   final String? publicUrl;
   final String? createUrl;
+
+  /// Сообщение сверху страницы (`p.msg[data-toast]`, например «Удаляем анкету: оплачивать её не нужно.»).
+  final String notice;
+
+  /// Оплата размещения новой анкеты после одобрения модератором.
+  final ContactAction? pay;
+
+  /// Удаление неоплаченной анкеты без оплаты.
+  final ProfileDropAction? drop;
 
   static MyProfileState parse(Document d) {
     String t(Element? e) => (e?.text ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -369,7 +401,50 @@ class MyProfileState {
     for (final a in panel?.querySelectorAll('a[href^="/p/"]') ?? const <Element>[]) {
       pub = a.attributes['href'];
     }
+    ContactAction? pay;
+    final payEl = panel?.querySelector('a[data-pay-token], a[href^="/pay/"]');
+    if (payEl != null) {
+      final href = payEl.attributes['href'] ?? '';
+      final tok = (payEl.attributes['data-pay-token'] ?? '').isNotEmpty
+          ? payEl.attributes['data-pay-token']!
+          : (RegExp(r'^/pay/([A-Za-z0-9_-]{20,64})').firstMatch(href)?.group(1) ?? '');
+      if (tok.isNotEmpty) {
+        pay = ContactAction(
+          href: payEl.attributes['data-pay-next'] ?? '/me/creator/profile',
+          payToken: tok,
+          payTitle: payEl.attributes['data-pay-title'] ?? 'Размещение анкеты',
+          payDone: payEl.attributes['data-pay-done'] ?? '',
+          amount: int.tryParse(payEl.attributes['data-pay-sum'] ?? '') ?? 0,
+          label: t(payEl),
+        );
+      }
+    }
+    ProfileDropAction? drop;
+    final dropForm = panel?.querySelector('form[action="/me/creator/profile/drop"]');
+    final dropId = dropForm?.querySelector('input[name="id"]')?.attributes['value'] ?? '';
+    if (dropForm != null && dropId.isNotEmpty) {
+      final btnLabel = t(dropForm.querySelector('button'));
+      drop = ProfileDropAction(
+        id: dropId,
+        action: dropForm.attributes['action'] ?? '/me/creator/profile/drop',
+        label: btnLabel.isEmpty ? 'Удалить' : btnLabel,
+        confirm: dropForm.attributes['data-confirm'] ??
+            'Удалить анкету? Оплачивать её не придётся. Разместить анкету снова можно будет в любой момент, после новой проверки.',
+        confirmOk: dropForm.attributes['data-confirm-ok'] ?? 'Да, удалить',
+      );
+    }
+    final notice = t(d.querySelector('.dash-main > p.msg') ?? d.querySelector('p.msg[data-toast]'));
     final text = panel?.querySelectorAll('p').where((p) => p.querySelector('.st') == null && !p.classes.contains('meta') && p.querySelector('a.btn') == null).map(t).join('\n') ?? '';
-    return MyProfileState(status: t(st), code: code, text: text, editUrl: edit, publicUrl: pub, createUrl: create);
+    return MyProfileState(
+      status: t(st),
+      code: code,
+      text: text,
+      editUrl: edit,
+      publicUrl: pub,
+      createUrl: create,
+      notice: notice,
+      pay: pay,
+      drop: drop,
+    );
   }
 }

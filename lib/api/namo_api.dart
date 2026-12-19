@@ -411,6 +411,15 @@ abstract final class NamoApi {
     return MyProfileState.parse(Parse.doc(res.body));
   }
 
+  /// Удалить анкету, которая ждёт оплаты (POST /me/creator/profile/drop).
+  static Future<MyProfileState> dropUnpaidProfile(String id, {String action = '/me/creator/profile/drop'}) async {
+    final res = await _http.postFields(action, [MapEntry('id', id)]);
+    if (res.url.path.startsWith('/login') || res.status == 401) throw NeedLogin();
+    if (res.status == 403) throw SiteException('Сайт не принял действие. Обновите экран и попробуйте ещё раз.');
+    if (!res.ok) throw SiteException('Не получилось удалить анкету (${res.status}).');
+    return MyProfileState.parse(Parse.doc(res.body));
+  }
+
   /// Форма правки анкеты. null — сайт её сейчас не даёт (вернётся адрес страницы, которую он показал).
   static Future<({SiteForm? form, Uri page})> profileForm(String editUrl) async {
     final res = await _http.get(editUrl);

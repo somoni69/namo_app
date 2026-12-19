@@ -151,6 +151,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   if (t.contains('не прошл') || t.contains('отклон') || t.contains('не передан')) {
     return (Icons.error_outline_rounded, Brand.red, Ui.redSoft);
   }
+  if (t.contains('оплатите') || t.contains('ждёт оплаты')) {
+    return (Icons.payments_outlined, Brand.red, Ui.redSoft);
+  }
   if (t.contains('опубликован')) return (Icons.check_circle_outline_rounded, Ui.green, Ui.greenSoft);
   if (t.contains('сообщ') || t.contains('чат') || t.contains('написал')) {
     return (Icons.forum_outlined, Brand.ink, Brand.sheet);

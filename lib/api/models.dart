@@ -112,6 +112,7 @@ class ContactAction {
   ContactAction({
     required this.href,
     this.payUrl,
+    this.payToken,
     this.payTitle = 'Оплата',
     this.payDone = '',
     this.amount = 0,
@@ -129,6 +130,9 @@ class ContactAction {
 
   final String href;
   final String? payUrl;
+
+  /// Готовый ключ оплаты (`data-pay-token`), когда счёт уже создан (например, размещение анкеты).
+  final String? payToken;
   final String payTitle;
   final String payDone;
   final int amount;
@@ -407,6 +411,7 @@ class Me {
     required this.tips,
     required this.replies,
     required this.payTop,
+    this.payProfile,
     required this.hasProfile,
   });
 
@@ -425,6 +430,9 @@ class Me {
 
   /// Кнопка «Поднять в ТОП» (как на сайте, с оплатой).
   final ContactAction? payTop;
+
+  /// Баннер «Анкета одобрена: осталось оплатить размещение» со страницы `/me/creator`.
+  final CabinetLink? payProfile;
   final bool hasProfile;
 
   bool get isBrand => role == 'brand';

@@ -124,4 +124,42 @@ void main() {
     expect(sent[0].fields.map((e) => '${e.key}=${e.value}'), ['gender=f']);
     expect(sent[1].fields.map((e) => '${e.key}=${e.value}'), ['gender=m']);
   });
+
+  testWidgets('анкета ждёт оплаты: кнопка удаления запрашивает подтверждение и шлёт id', (tester) async {
+    const unpaidHtml = '''
+<section class="dash-main">
+<section class="panel"><div class="block">
+  <p><span class="st st-unpaid">Ждёт оплаты</span></p>
+  <div class="row-btns">
+    <a class="btn btn-red" href="/pay/tok_1234567890abcdefghij" data-pay-token="tok_1234567890abcdefghij" data-pay-title="Размещение анкеты" data-pay-sum="9">Оплатить 9 сомони</a>
+    <form method="post" action="/me/creator/profile/drop" data-confirm="Удалить анкету?" data-confirm-ok="Да, удалить">
+      <input type="hidden" name="id" value="42"><button class="btn" type="submit">Удалить</button>
+    </form>
+  </div>
+</div></section></section>''';
+    final root = Parse.doc(unpaidHtml).querySelector('.dash-main')!;
+    final sent = <SiteFormSubmit>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SiteHtmlView(
+          root: root,
+          base: Uri.parse('https://namo.tj/me/creator/profile'),
+          cookie: '',
+          onLink: (_) async {},
+          onSubmit: (s) async => sent.add(s),
+        ),
+      ),
+    ));
+
+    expect(find.text('Оплатить 9 сомони'), findsOneWidget);
+    await tester.tap(find.text('Удалить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Удалить анкету?'), findsOneWidget);
+    await tester.tap(find.text('Да, удалить'));
+    await tester.pumpAndSettle();
+
+    expect(sent, hasLength(1));
+    expect(sent.single.action, '/me/creator/profile/drop');
+    expect(sent.single.fields.map((e) => '${e.key}=${e.value}'), ['id=42']);
+  });
 }
