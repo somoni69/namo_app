@@ -304,7 +304,10 @@ abstract final class Parse {
     final head = d.querySelector('header.chat-head');
     final h1 = head?.querySelector('h1');
     final who = head?.querySelector('.chat-head-who');
-    final sub = who?.children.where((e) => e.localName != 'h1').map(_t).where((s) => s.isNotEmpty).join(' ');
+    // «печатает…» на сайте скрыто (hidden), пока собеседник не пишет: это не часть роли.
+    final sub = who?.children
+        .where((e) => e.localName != 'h1' && !e.attributes.containsKey('hidden') && !e.classes.contains('chat-typing'))
+        .map(_t).where((s) => s.isNotEmpty).join(' ');
     return ChatHead(
       name: _t(h1),
       role: sub ?? '',
@@ -419,6 +422,138 @@ abstract final class Parse {
       payProfile: payProfile,
       hasProfile: profileUrl != null || (role == 'creator' && d.querySelector('.empty a[href="/add"]') == null),
     );
+  }
+
+  // ─────────────────────────── сравнение ───────────────────────────
+
+  /// `/compare?ids=...`: таблица `.cmp` с фото в шапке, строками параметров,
+  /// ценами/соцсетями в `<div>`, проверками `.yes`/`.no` и кнопками «Связаться».
+  static CompareData compare(Document d, {String ids = ''}) {
+    final table = d.querySelector('table.cmp');
+    if (table == null) {
+      return CompareData(ids: ids, authors: const [], rows: const []);
+    }
+
+    final authors = <CompareAuthor>[];
+    for (final th in table.querySelectorAll('thead th')) {
+      final link = th.querySelector('a.cmp-face') ?? th.querySelector('a');
+      final href = link?.attributes['href'] ?? '';
+      final id = RegExp(r'/p/(\d+)').firstMatch(href)?.group(1) ?? '';
+      final nameEl = link?.querySelector('b') ?? th.querySelector('b');
+      final name = _t(nameEl).isNotEmpty ? _t(nameEl) : _t(th);
+      final init = _t(th.querySelector('.ph'));
+      final img = th.querySelector('img')?.attributes['src'] ?? '';
+      authors.add(CompareAuthor(
+        id: id,
+        name: name,
+        initials: init,
+        photo: img,
+        href: href.isNotEmpty ? href : (id.isNotEmpty ? '/p/$id' : ''),
+      ));
+    }
+
+    final rows = <CompareRow>[];
+    final priceRe = RegExp(
+      r'^(.+?)\s*[:\-–—]\s*(\d[\d\s]*(?:[.,]\d+)?(?:\s*(?:сомони|смн|с\.|\$|₽|%|тыс\.?|млн\.?))?)$',
+      caseSensitive: false,
+    );
+
+    for (final tr in table.querySelectorAll('tbody tr')) {
+      final th = tr.querySelector('th');
+      final tds = tr.querySelectorAll('td');
+      if (tds.isEmpty) continue;
+
+      // Последняя строка таблицы — кнопки «Связаться» (переносим их в authors[i].contact).
+      final hasContact = tds.any((td) => td.querySelector('a[href^="/chat/new/"]') != null);
+      if (hasContact) {
+        for (var i = 0; i < tds.length && i < authors.length; i++) {
+          final a = tds[i].querySelector('a');
+          if (a == null) continue;
+          final href = a.attributes['href'] ?? '';
+          if (href.isEmpty) continue;
+          authors[i] = authors[i].copyWith(
+            contact: ContactAction(
+              href: a.attributes['data-go'] ?? href,
+              payUrl: a.attributes['data-pay'],
+              payToken: a.attributes['data-pay-token'],
+              payTitle: a.attributes['data-pay-title'] ?? 'Разговор с автором',
+              payDone: a.attributes['data-pay-done'] ?? '',
+              amount: int.tryParse(a.attributes['data-pay-sum'] ?? '') ?? 0,
+              label: _t(a).isEmpty ? 'Связаться' : _t(a),
+            ),
+          );
+        }
+        continue;
+      }
+
+      final label = _t(th);
+      final cells = <CompareCell>[];
+      for (final td in tds) {
+        final best = td.classes.contains('best') ? _t(td.querySelector('small')) : '';
+        final divs = td.children.where((c) => c.localName == 'div').toList();
+
+        if (divs.isNotEmpty && divs.any((x) => x.classes.contains('yes') || x.classes.contains('no'))) {
+          final checks = <CompareCheck>[];
+          for (final div in divs) {
+            final copy = div.clone(true);
+            for (final s in copy.querySelectorAll('svg, .sr')) {
+              s.remove();
+            }
+            final txt = _t(copy);
+            if (txt.isEmpty) continue;
+            checks.add(CompareCheck(text: txt, ok: div.classes.contains('yes')));
+          }
+          cells.add(CompareCell(checks: checks, bestLabel: best));
+          continue;
+        }
+
+        if (divs.isNotEmpty) {
+          final pairs = <SpecItem>[];
+          for (final div in divs) {
+            final copy = div.clone(true);
+            copy.querySelector('small')?.remove();
+            final b = copy.querySelector('b');
+            if (b != null) {
+              final val = _t(b);
+              b.remove();
+              final key = _t(copy).replaceFirst(RegExp(r'[\s:\-–—]+$'), '').trim();
+              if (key.isNotEmpty) {
+                pairs.add(SpecItem(key, val));
+                continue;
+              }
+              final m = priceRe.firstMatch(val);
+              if (m != null) {
+                pairs.add(SpecItem(m.group(1)!.trim(), m.group(2)!.trim()));
+                continue;
+              }
+              if (val.isNotEmpty) pairs.add(SpecItem('', val));
+              continue;
+            }
+            final raw = _t(copy);
+            if (raw.isEmpty) continue;
+            final m = priceRe.firstMatch(raw);
+            if (m != null) {
+              pairs.add(SpecItem(m.group(1)!.trim(), m.group(2)!.trim()));
+            } else {
+              pairs.add(SpecItem('', raw));
+            }
+          }
+          cells.add(CompareCell(pairs: pairs, bestLabel: best));
+          continue;
+        }
+
+        final copy = td.clone(true);
+        copy.querySelector('small')?.remove();
+        cells.add(CompareCell(text: _t(copy), bestLabel: best));
+      }
+
+      if (label.isNotEmpty || cells.any((c) => !c.isEmpty)) {
+        rows.add(CompareRow(label: label, cells: cells));
+      }
+    }
+
+    final resolvedIds = ids.isNotEmpty ? ids : authors.map((a) => a.id).where((s) => s.isNotEmpty).join(',');
+    return CompareData(ids: resolvedIds, authors: authors, rows: rows);
   }
 
   /// Подпись к ошибке формы со страницы (`.err`, `.msg-err`).

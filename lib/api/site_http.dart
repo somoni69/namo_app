@@ -158,8 +158,7 @@ class SiteHttp {
     var current = uri;
     var verb = method;
     for (var hop = 0; hop < 6; hop++) {
-      final HttpClientResponse res;
-      try {
+      final res = await _net(() async {
         final req = await _client.openUrl(verb, current);
         req.followRedirects = false;
         req.headers.set(HttpHeaders.userAgentHeader, userAgent);
@@ -176,16 +175,8 @@ class SiteHttp {
           req.contentLength = b.bytes.length;
           req.add(b.bytes);
         }
-        res = await req.close().timeout(timeout);
-      } on TimeoutException {
-        throw SiteException('Сайт долго не отвечает. Попробуйте ещё раз.');
-      } on SocketException {
-        throw SiteException('Нет связи с интернетом.');
-      } on HandshakeException {
-        throw SiteException('Не удалось установить защищённое соединение.');
-      } on HttpException {
-        throw SiteException('Нет связи с сайтом. Попробуйте ещё раз.');
-      }
+        return req.close().timeout(timeout);
+      });
       await _store(current, res.cookies);
       if (res.isRedirect || (res.statusCode >= 300 && res.statusCode < 400)) {
         final loc = res.headers.value(HttpHeaders.locationHeader);
@@ -203,7 +194,8 @@ class SiteHttp {
         }
         continue;
       }
-      final text = await res.transform(utf8.decoder).join();
+      // Связь может оборваться и посреди ответа: без срока экран ждал бы вечно.
+      final text = await _net(() => res.transform(utf8.decoder).join().timeout(timeout));
       final headers = <String, String>{};
       res.headers.forEach((k, v) => headers[k.toLowerCase()] = v.join(','));
       if (res.statusCode == 429) {
@@ -212,6 +204,21 @@ class SiteHttp {
       return SiteResponse(current, res.statusCode, headers, text);
     }
     throw SiteException('Слишком много переадресаций.');
+  }
+
+  /// Сетевые сбои — понятным текстом для экрана.
+  static Future<T> _net<T>(Future<T> Function() run) async {
+    try {
+      return await run();
+    } on TimeoutException {
+      throw SiteException('Сайт долго не отвечает. Попробуйте ещё раз.');
+    } on SocketException {
+      throw SiteException('Нет связи с интернетом.');
+    } on HandshakeException {
+      throw SiteException('Не удалось установить защищённое соединение.');
+    } on HttpException {
+      throw SiteException('Нет связи с сайтом. Попробуйте ещё раз.');
+    }
   }
 
   Future<void> _store(Uri from, List<Cookie> cookies) => CookieStore.instance.store(cookies);

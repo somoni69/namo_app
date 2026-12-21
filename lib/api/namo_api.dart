@@ -21,17 +21,24 @@ abstract final class NamoApi {
   static Future<CatalogPage> catalog(CatalogFilter f, {int page = 1}) async {
     final res = await _http.get('/catalog', query: {...f.toQuery(), 'partial': '1', 'page': '$page'});
     if (!res.ok) throw SiteException('Каталог не загрузился (${res.status}).');
-    final items = Parse.cards(Parse.doc(res.body));
+    final items = await compute(_parseCards, res.body);
     final total = int.tryParse(res.headers['x-total'] ?? '') ?? items.length;
     final more = res.headers['x-more'] == '1';
     return CatalogPage(items, total, more);
   }
 
-  static Future<CatalogOptions> catalogOptions() async {
-    if (_options != null) return _options!;
+  static Future<CatalogOptions>? _optionsLoad;
+
+  /// Списки фильтров. Параллельные вызовы ждут один и тот же запрос.
+  static Future<CatalogOptions> catalogOptions() {
+    if (_options != null) return Future.value(_options);
+    return _optionsLoad ??= _loadOptions().whenComplete(() => _optionsLoad = null);
+  }
+
+  static Future<CatalogOptions> _loadOptions() async {
     try {
       final res = await _http.get('/catalog');
-      if (res.ok) _options = Parse.catalogOptions(Parse.doc(res.body));
+      if (res.ok) _options = await compute(_parseOptions, res.body);
     } catch (_) {}
     return _options ?? CatalogOptions.fallback;
   }
@@ -77,7 +84,7 @@ abstract final class NamoApi {
     if (res.status == 404) throw SiteException('Анкета снята с публикации.');
     if (!res.ok) throw SiteException('Анкета не загрузилась (${res.status}).');
     final realId = RegExp(r'/p/(\d+)').firstMatch(res.url.path)?.group(1) ?? id;
-    return Parse.profile(realId, Parse.doc(res.body));
+    return compute(_parseProfile, (id: realId, body: res.body));
   }
 
   // ─────────────── уведомления ───────────────
@@ -402,6 +409,22 @@ abstract final class NamoApi {
     return ids is List ? ids.map((e) => '$e').toSet() : <String>{};
   }
 
+  // ─────────────── сравнение авторов ───────────────
+
+  static Future<CompareData> compare(String ids) async {
+    final res = await _http.get('/compare', query: {if (ids.isNotEmpty) 'ids': ids});
+    if (res.url.path.startsWith('/login') || res.status == 401) throw NeedLogin();
+    if (!res.ok) throw SiteException('Сравнение не загрузилось (${res.status}).');
+    return Parse.compare(Parse.doc(res.body), ids: ids);
+  }
+
+  static Future<List<AuthorCard>> compareCards(String ids) async {
+    final res = await _http.get('/compare', query: {if (ids.isNotEmpty) 'ids': ids, 'view': 'cards'});
+    if (res.url.path.startsWith('/login') || res.status == 401) throw NeedLogin();
+    if (!res.ok) throw SiteException('Карточки не загрузились (${res.status}).');
+    return Parse.cards(Parse.doc(res.body));
+  }
+
   // ─────────────── моя анкета ───────────────
 
   static Future<MyProfileState> myProfile() async {
@@ -503,6 +526,12 @@ abstract final class NamoApi {
   }
 }
 
+// Разбор тяжёлых страниц — в отдельном изоляте: лента догружается во время листания,
+// и разбор HTML в главном потоке съедал бы кадры.
+List<AuthorCard> _parseCards(String body) => Parse.cards(Parse.doc(body));
+CatalogOptions _parseOptions(String body) => Parse.catalogOptions(Parse.doc(body));
+AuthorProfile _parseProfile(({String id, String body}) a) => Parse.profile(a.id, Parse.doc(a.body));
+
 class NeedLogin implements Exception {}
 
 class TelegramLogin {
@@ -527,8 +556,29 @@ class Session extends ChangeNotifier {
   int unreadNotes = 0;
   final Set<String> favs = {};
   Timer? _poll;
+  bool _started = false;
+  bool _active = true;
+  final _ready = Completer<void>();
 
   bool get loggedIn => me != null;
+
+  /// Первая проверка входа закончилась (или связи нет): уже известно, вошёл ли человек.
+  Future<void> get ready => _ready.future;
+
+  /// Приложение на экране — счётчики обновляются раз в 45 с; свёрнуто — сеть и батарею не тратим.
+  void setActive(bool on) {
+    _active = on;
+    _syncPoll();
+  }
+
+  void _syncPoll() {
+    if (_started && _active) {
+      _poll ??= Timer.periodic(const Duration(seconds: 45), (_) => refreshUnread());
+    } else {
+      _poll?.cancel();
+      _poll = null;
+    }
+  }
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
@@ -537,7 +587,8 @@ class Session extends ChangeNotifier {
     // Каждый запуск: токен уведомлений — к текущему входу на сайте (вход мог смениться,
     // Firebase мог выдать новый токен, пока приложение было закрыто).
     unawaited(PushService.instance.syncWithSession());
-    _poll ??= Timer.periodic(const Duration(seconds: 45), (_) => refreshUnread());
+    _started = true;
+    _syncPoll();
   }
 
   Future<void> refresh() async {
@@ -547,6 +598,7 @@ class Session extends ChangeNotifier {
       // нет связи — оставляем прежнее состояние
     }
     loaded = true;
+    if (!_ready.isCompleted) _ready.complete();
     notifyListeners();
     await refreshUnread();
     if (me?.isBrand == true) {

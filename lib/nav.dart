@@ -7,6 +7,7 @@ import 'screens/add_kind_screen.dart';
 import 'screens/author_screen.dart';
 import 'screens/calendar_screen.dart';
 import 'screens/chat_screen.dart';
+import 'screens/compare_screen.dart';
 import 'screens/first_message_screen.dart';
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
@@ -39,6 +40,12 @@ abstract final class Nav {
       return const MyProfileScreen();
     }
     if (path == '/favorites') return const SavedScreen();
+    if (path == '/compare' || path == '/compare/') {
+      return CompareScreen(
+        ids: u.queryParameters['ids'] ?? '',
+        initialCards: u.queryParameters['view'] == 'cards',
+      );
+    }
     if (path == '/add' || path == '/add/') return const AddKindScreen();
     if (path == '/support') return const SupportScreen();
     if (path == '/me/creator/calendar') return const CalendarScreen();

@@ -38,7 +38,8 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/brand/
+    # Только то, что показывает само приложение: иконки и заставка попадают в сборку отдельно.
+    - assets/brand/mark-mono.png
   # Шрифты сайта (site/static/fonts), вариативные, wght 100–900.
   # Набор разбит на кириллицу и латиницу, латиница идёт как fallback.
   fonts:

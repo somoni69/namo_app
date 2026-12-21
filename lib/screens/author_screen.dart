@@ -31,7 +31,9 @@ class AuthorScreen extends StatefulWidget {
 class _AuthorScreenState extends State<AuthorScreen> {
   AuthorProfile? _p;
   String? _error;
-  int _photo = 0;
+
+  /// Номер фото — отдельно от состояния: листание не перестраивает всю анкету.
+  final _photo = ValueNotifier(0);
   final _scroll = ScrollController();
 
   /// Прокрутили ниже фото: под кнопками появляется белая полоса с именем.
@@ -53,6 +55,7 @@ class _AuthorScreenState extends State<AuthorScreen> {
   void dispose() {
     _scroll.dispose();
     _solid.dispose();
+    _photo.dispose();
     super.dispose();
   }
 
@@ -125,7 +128,7 @@ class _AuthorScreenState extends State<AuthorScreen> {
                                   ? const SizedBox()
                                   : PageView.builder(
                                       itemCount: media.length,
-                                      onPageChanged: (i) => setState(() => _photo = i),
+                                      onPageChanged: (i) => _photo.value = i,
                                       itemBuilder: (context, i) {
                                         final m = media[i];
                                         final img = NetImage(
@@ -163,9 +166,12 @@ class _AuthorScreenState extends State<AuthorScreen> {
                                     color: const Color(0x99000000),
                                     borderRadius: BorderRadius.circular(20),
                                   ),
-                                  child: Text(
-                                    '${_photo + 1} из ${media.length}',
-                                    style: BrandText.body(size: 13, weight: 600, color: Colors.white),
+                                  child: ValueListenableBuilder<int>(
+                                    valueListenable: _photo,
+                                    builder: (context, i, _) => Text(
+                                      '${i + 1} из ${media.length}',
+                                      style: BrandText.body(size: 13, weight: 600, color: Colors.white),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -296,7 +302,7 @@ class _Placeholder extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (preview != null) ...[
-          Text(preview!.name, style: BrandText.display(size: 30, weight: 900)),
+          FitName(preview!.name, style: BrandText.display(size: 30, weight: 900)),
           const SizedBox(height: 4),
           Text(preview!.line, style: BrandText.body(size: 17)),
         ],
@@ -340,7 +346,7 @@ class _Body extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(p.name, style: BrandText.display(size: 30, weight: 900)),
+        FitName(p.name, style: BrandText.display(size: 30, weight: 900)),
         const SizedBox(height: 4),
         Text(p.sub, style: BrandText.body(size: 17)),
         if (p.isVerified || p.badges.any((b) => b.toUpperCase() == 'ТОП')) ...[

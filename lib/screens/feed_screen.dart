@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -11,18 +14,25 @@ import '../ui/kit.dart';
 import 'author_screen.dart';
 
 /// Лента: крупные фото авторов, листаются вверх. Вкладки — «Новые», «Для вас»
-/// (рейтинг NAMO, как каталог на сайте) и выбранный город.
+/// (рейтинг NAMO, как каталог на сайте) и выбранный город; переключаются нажатием или свайпом вбок.
 class FeedScreen extends StatefulWidget {
-  const FeedScreen({super.key});
+  const FeedScreen({super.key, this.loader});
+
+  /// Источник страниц ленты (по умолчанию — каталог сайта). Удобно подменять в тестах.
+  final Future<CatalogPage> Function(CatalogFilter filter, int page)? loader;
 
   @override
-  State<FeedScreen> createState() => _FeedScreenState();
+  State<FeedScreen> createState() => FeedScreenState();
 }
 
-class _FeedScreenState extends State<FeedScreen> {
+class FeedScreenState extends State<FeedScreen> {
   int _tab = 0;
   String _city = 'Душанбе';
   final _feeds = <String, _Feed>{};
+  final _tabs = PageController();
+
+  /// Едем к вкладке по нажатию: промежуточную вкладку в шапке не подсвечиваем.
+  bool _going = false;
 
   @override
   void initState() {
@@ -33,13 +43,39 @@ class _FeedScreenState extends State<FeedScreen> {
     });
   }
 
-  CatalogFilter get _filter => switch (_tab) {
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  /// К первой карточке текущей вкладки: нажали «Лента» внизу, уже стоя на ленте, или логотип в шапке.
+  void toTop() => _feedFor(_tab).toTop?.call();
+
+  Future<void> _go(int i) async {
+    if (i == _tab) return;
+    setState(() => _tab = i);
+    _going = true;
+    await _tabs.animateToPage(i, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+    _going = false;
+    // Анимацию перебили пальцем — подсвечиваем ту вкладку, на которой остановились.
+    if (mounted && _tabs.hasClients) _onPage(_tabs.page!.round());
+  }
+
+  void _onPage(int i) {
+    if (!_going && i != _tab) setState(() => _tab = i);
+  }
+
+  CatalogFilter _filterFor(int tab) => switch (tab) {
     0 => const CatalogFilter(sort: 'new'),
     1 => const CatalogFilter(),
     _ => CatalogFilter(city: _city),
   };
 
-  _Feed get _feed => _feeds.putIfAbsent(_tab == 2 ? 'city:$_city' : 'tab:$_tab', () => _Feed(_filter));
+  _Feed _feedFor(int tab) => _feeds.putIfAbsent(
+    tab == 2 ? 'city:$_city' : 'tab:$tab',
+    () => _Feed(_filterFor(tab), widget.loader ?? (f, page) => NamoApi.catalog(f, page: page)),
+  );
 
   Future<void> _pickCity() async {
     final opts = await NamoApi.catalogOptions();
@@ -47,22 +83,30 @@ class _FeedScreenState extends State<FeedScreen> {
     final c = await pickOne(context, title: 'Город', options: [for (final c in opts.cities) (c, c)], current: _city);
     if (c == null || !mounted) return;
     (await SharedPreferences.getInstance()).setString('feed_city', c);
-    setState(() {
-      _city = c;
-      _tab = 2;
-    });
+    if (mounted) setState(() => _city = c); // выбор открывается только с вкладки города
   }
 
   @override
   Widget build(BuildContext context) {
-    final feed = _feed;
     return ColoredBox(
       color: Brand.ink,
       child: Stack(
         fit: StackFit.expand,
         children: [
           Positioned.fill(
-            child: _FeedPager(key: ValueKey(feed), feed: feed),
+            child: PageView.builder(
+              controller: _tabs,
+              itemCount: 3,
+              onPageChanged: _onPage,
+              itemBuilder: (context, i) {
+                final feed = _feedFor(i);
+                // Один автор бывает в нескольких вкладках: фото в анкету перелетает только из открытой.
+                return HeroMode(
+                  enabled: i == _tab,
+                  child: _FeedPager(key: ValueKey(feed), feed: feed),
+                );
+              },
+            ),
           ),
           // Затемнение под вкладками, чтобы их было видно на светлом фото.
           const Positioned(
@@ -92,17 +136,32 @@ class _FeedScreenState extends State<FeedScreen> {
                 padding: const EdgeInsets.fromLTRB(Ui.pad, 10, Ui.pad, 0),
                 child: Row(
                   children: [
-                    Image.asset(
-                      'assets/brand/mark-mono.png',
-                      height: 26,
-                      color: Colors.white,
-                      colorBlendMode: BlendMode.srcIn,
-                      errorBuilder: (_, _, _) => Text('NAMO', style: BrandText.display(size: 20, color: Colors.white)),
+                    Semantics(
+                      button: true,
+                      label: 'NAMO, в начало ленты',
+                      excludeSemantics: true,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          toTop();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(0, 10, 16, 10),
+                          child: Image.asset(
+                            'assets/brand/mark-mono.png',
+                            height: 26,
+                            color: Colors.white,
+                            colorBlendMode: BlendMode.srcIn,
+                            errorBuilder: (_, _, _) =>
+                                Text('NAMO', style: BrandText.display(size: 20, color: Colors.white)),
+                          ),
+                        ),
+                      ),
                     ),
-                    const SizedBox(width: 16),
-                    _TopTab('Новые', _tab == 0, () => setState(() => _tab = 0)),
-                    _TopTab('Для вас', _tab == 1, () => setState(() => _tab = 1)),
-                    _TopTab(_city, _tab == 2, () => _tab == 2 ? _pickCity() : setState(() => _tab = 2), more: true),
+                    _TopTab('Новые', _tab == 0, () => _go(0)),
+                    _TopTab('Для вас', _tab == 1, () => _go(1)),
+                    _TopTab(_city, _tab == 2, () => _tab == 2 ? _pickCity() : _go(2), more: true),
                   ],
                 ),
               ),
@@ -165,8 +224,12 @@ class _TopTab extends StatelessWidget {
 
 /// Список одной вкладки ленты: страницы каталога подгружаются по мере листания.
 class _Feed extends ChangeNotifier {
-  _Feed(this.filter);
+  _Feed(this.filter, this.loader);
   final CatalogFilter filter;
+  final Future<CatalogPage> Function(CatalogFilter filter, int page) loader;
+
+  /// Прокрутить к первой карточке; задаёт открытый список.
+  VoidCallback? toTop;
   final items = <AuthorCard>[];
   int page = 0;
   bool more = true;
@@ -185,7 +248,7 @@ class _Feed extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      final r = await NamoApi.catalog(filter, page: page + 1);
+      final r = await loader(filter, page + 1);
       final seen = items.map((e) => e.id).toSet();
       items.addAll(r.items.where((e) => e.photo.isNotEmpty && seen.add(e.id)));
       page++;
@@ -208,13 +271,38 @@ class _FeedPager extends StatefulWidget {
   State<_FeedPager> createState() => _FeedPagerState();
 }
 
-class _FeedPagerState extends State<_FeedPager> {
+class _FeedPagerState extends State<_FeedPager> with AutomaticKeepAliveClientMixin {
   bool _warmed = false;
+  final _cards = PageController();
+
+  /// Ушли на соседнюю вкладку и вернулись — лента там же, где её оставили.
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void initState() {
     super.initState();
-    if (widget.feed.items.isEmpty) widget.feed.load();
+    widget.feed.toTop = _toTop;
+    // После кадра: загрузка сразу шлёт уведомление, а вкладку могут строить посреди свайпа.
+    if (widget.feed.items.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.feed.load();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    if (widget.feed.toTop == _toTop) widget.feed.toTop = null;
+    _cards.dispose();
+    super.dispose();
+  }
+
+  void _toTop() {
+    if (!_cards.hasClients) return;
+    // Издалека сначала прыгаем ближе: не пролистываем и не грузим десятки карточек по пути.
+    if ((_cards.page ?? 0) > 2) _cards.jumpToPage(2);
+    unawaited(_cards.animateToPage(0, duration: const Duration(milliseconds: 380), curve: Curves.easeOutCubic));
   }
 
   void _precache(int i) {
@@ -241,6 +329,7 @@ class _FeedPagerState extends State<_FeedPager> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     return ListenableBuilder(
       listenable: widget.feed,
       builder: (context, _) {
@@ -270,6 +359,7 @@ class _FeedPagerState extends State<_FeedPager> {
           onRefresh: () => f.load(reset: true),
           edgeOffset: 80,
           child: PageView.builder(
+            controller: _cards,
             scrollDirection: Axis.vertical,
             itemCount: f.items.length + (f.more ? 1 : 0),
             onPageChanged: (i) {
@@ -353,10 +443,9 @@ class _FeedCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                Text(
+                FitName(
                   card.name,
                   maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                   style: BrandText.display(size: 44, weight: 900, color: Colors.white),
                 ),
                 const SizedBox(height: 8),

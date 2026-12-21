@@ -43,6 +43,7 @@ class NetImage extends StatelessWidget {
     this.auth = false,
     this.cookie,
     this.alignment = Alignment.center,
+    this.fullRes = false,
   });
 
   final String src;
@@ -53,6 +54,9 @@ class NetImage extends StatelessWidget {
   final bool auth;
   final String? cookie;
   final Alignment alignment;
+
+  /// Не уменьшать при распаковке: экран с увеличением пальцами.
+  final bool fullRes;
 
   @override
   Widget build(BuildContext context) {
@@ -70,7 +74,7 @@ class NetImage extends StatelessWidget {
       return LayoutBuilder(
         builder: (context, c) {
           final dpr = MediaQuery.devicePixelRatioOf(context);
-          final w = c.maxWidth.isFinite ? (c.maxWidth * dpr).round() : null;
+          final w = !fullRes && c.maxWidth.isFinite ? (c.maxWidth * dpr).round() : null;
           return CachedNetworkImage(
             imageUrl: url,
             httpHeaders: {'User-Agent': SiteHttp.instance.userAgent},
@@ -87,17 +91,22 @@ class NetImage extends StatelessWidget {
       );
     }
     // Фото из чата доступны только вошедшему: на диск их не кладём.
-    return Image.network(
-      url,
-      fit: fit,
-      alignment: alignment,
-      gaplessPlayback: true,
-      headers: {'User-Agent': SiteHttp.instance.userAgent, if (cookie != null && cookie!.isNotEmpty) 'Cookie': cookie!},
-      frameBuilder: (context, child, frame, sync) {
-        if (sync || frame != null) return child;
-        return fallback;
-      },
-      errorBuilder: (context, error, stack) => fallback,
+    return LayoutBuilder(
+      builder: (context, c) => Image.network(
+        url,
+        fit: fit,
+        alignment: alignment,
+        cacheWidth: !fullRes && c.maxWidth.isFinite && c.maxWidth > 0
+            ? (c.maxWidth * MediaQuery.devicePixelRatioOf(context)).round()
+            : null,
+        gaplessPlayback: true,
+        headers: {'User-Agent': SiteHttp.instance.userAgent, 'Cookie': cookie!},
+        frameBuilder: (context, child, frame, sync) {
+          if (sync || frame != null) return child;
+          return fallback;
+        },
+        errorBuilder: (context, error, stack) => fallback,
+      ),
     );
   }
 }
@@ -107,6 +116,56 @@ String initials(String name) {
   if (parts.isEmpty) return '';
   if (parts.length == 1) return parts.first.characters.first.toUpperCase();
   return (parts[0].characters.first + parts[1].characters.first).toUpperCase();
+}
+
+/// Крупное имя: переносится только по словам. Слово шире экрана или строк больше [maxLines] —
+/// шрифт уменьшается (не мельче [minSize]), чтобы «Мухаммадюнус» не рвалось посередине.
+class FitName extends StatelessWidget {
+  const FitName(this.name, {super.key, required this.style, this.maxLines, this.minSize = 20});
+  final String name;
+  final TextStyle style;
+  final int? maxLines;
+  final double minSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        final base = DefaultTextStyle.of(context).style.merge(style);
+        final scaler = MediaQuery.textScalerOf(context);
+        final words = name.trim().split(RegExp(r'\s+'));
+        final tp = TextPainter(textDirection: TextDirection.ltr, textScaler: scaler);
+        bool fits(double size) {
+          final s = base.copyWith(fontSize: size);
+          for (final w in words) {
+            tp
+              ..text = TextSpan(text: w, style: s)
+              ..maxLines = 1
+              ..layout();
+            if (tp.width > c.maxWidth) return false;
+          }
+          if (maxLines == null) return true;
+          tp
+            ..text = TextSpan(text: name, style: s)
+            ..maxLines = maxLines
+            ..layout(maxWidth: c.maxWidth);
+          return !tp.didExceedMaxLines;
+        }
+
+        var size = style.fontSize!;
+        while (size > minSize && !fits(size)) {
+          size -= 1;
+        }
+        tp.dispose();
+        return Text(
+          name,
+          maxLines: maxLines,
+          overflow: maxLines == null ? null : TextOverflow.ellipsis,
+          style: style.copyWith(fontSize: size),
+        );
+      },
+    );
+  }
 }
 
 enum BtnKind { red, outline, white, dark }
@@ -391,11 +450,11 @@ class _AppearState extends State<Appear> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final a = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
+    final a = _c.drive(CurveTween(curve: Curves.easeOutCubic));
     return FadeTransition(
       opacity: a,
       child: SlideTransition(
-        position: Tween<Offset>(begin: const Offset(0, .06), end: Offset.zero).animate(a),
+        position: a.drive(Tween<Offset>(begin: const Offset(0, .06), end: Offset.zero)),
         child: widget.child,
       ),
     );

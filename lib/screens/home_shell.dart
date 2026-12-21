@@ -20,7 +20,8 @@ class HomeShell extends StatefulWidget {
   const HomeShell({super.key, this.initialLink, this.incomingLinks});
 
   /// Приложение открыли по ссылке namo.tj или нажатием на push.
-  final Uri? initialLink;
+  /// Ответ приходит чуть позже первого кадра: Firebase запускается в фоне.
+  final Future<Uri?>? initialLink;
   final Stream<Uri>? incomingLinks;
 
   static final _key = GlobalKey<_HomeShellState>();
@@ -45,6 +46,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
   /// Смена вкладки: новая вкладка быстро проявляется и чуть приподнимается, без рывка.
   late final _tabIn = AnimationController(vsync: this, duration: const Duration(milliseconds: 220), value: 1);
   final _built = <int>{0};
+  final _feed = GlobalKey<FeedScreenState>();
   StreamSubscription<Uri>? _links;
   StreamSubscription<ForegroundPush>? _push;
   DateTime? _lastBack;
@@ -55,10 +57,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
     WidgetsBinding.instance.addObserver(this);
     _links = widget.incomingLinks?.listen(_openLink);
     _push = PushService.instance.onForegroundMessage.listen(_onPush);
-    final first = widget.initialLink;
-    if (first != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _openLink(first));
+    unawaited(_openInitial());
+  }
+
+  Future<void> _openInitial() async {
+    final link = await widget.initialLink;
+    if (link == null) return;
+    // Кабинет и чаты: сначала узнаём, вошёл ли человек, иначе вошедшему показали бы форму входа.
+    if (link.path.startsWith('/me')) {
+      await Session.instance.ready.timeout(const Duration(seconds: 6), onTimeout: () {});
     }
+    await WidgetsBinding.instance.endOfFrame;
+    _openLink(link);
   }
 
   @override
@@ -72,7 +82,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) Session.instance.setActive(false);
     if (state == AppLifecycleState.resumed) {
+      Session.instance.setActive(true);
       unawaited(Session.instance.refreshUnread());
       unawaited(PushService.instance.syncWithSession());
     }
@@ -107,6 +119,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
     if (!mounted) return;
     if (i == _tab) {
       HapticFeedback.selectionClick();
+      if (i == 0) _feed.currentState?.toTop();
       return;
     }
     HapticFeedback.selectionClick();
@@ -136,7 +149,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
   Widget build(BuildContext context) {
     final dark = _tab == 0;
     final pages = <Widget>[
-      const FeedScreen(),
+      FeedScreen(key: _feed),
       const SearchScreen(),
       const RequestsScreen(),
       const ChatsScreen(),
@@ -184,11 +197,12 @@ class _TabFade extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+    // drive, а не CurvedAnimation: та при каждой перерисовке оставляла бы слушателя на контроллере.
+    final curved = animation.drive(CurveTween(curve: Curves.easeOutCubic));
     return FadeTransition(
-      opacity: Tween<double>(begin: .2, end: 1).animate(curved),
+      opacity: curved.drive(Tween<double>(begin: .2, end: 1)),
       child: SlideTransition(
-        position: Tween<Offset>(begin: const Offset(0, .012), end: Offset.zero).animate(curved),
+        position: curved.drive(Tween<Offset>(begin: const Offset(0, .012), end: Offset.zero)),
         child: child,
       ),
     );

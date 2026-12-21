@@ -39,19 +39,15 @@ Future<void> main() async {
   // Кто вошёл — узнаём в фоне: экраны покажутся сразу и обновятся сами.
   unawaited(Session.instance.init());
 
-  // Firebase Cloud Messaging (push-уведомления). Возвращает ссылку, если
-  // приложение открыли нажатием на уведомление.
-  final pushInitial = await PushService.instance.init(userAgent: uaSuffix);
-  unawaited(PushService.instance.syncWithSession()); // токен — к текущему входу, при каждом запуске
+  // Firebase Cloud Messaging (push-уведомления). Возвращает ссылку, если приложение
+  // открыли нажатием на уведомление. Первый экран Firebase не ждёт.
+  final pushF = PushService.instance.init(userAgent: uaSuffix);
+  unawaited(pushF.then((_) => PushService.instance.syncWithSession())); // токен — к текущему входу
   final initial = await initialF;
 
   // Приложение открыли по ссылке namo.tj/… или по нажатию на push.
-  Uri? start = pushInitial;
-  if (pushInitial == null &&
-      initial != null &&
-      LinkPolicy.isInternal(initial)) {
-    start = _toSite(initial);
-  }
+  final link = initial != null && LinkPolicy.isInternal(initial) ? _toSite(initial) : null;
+  final start = pushF.then<Uri?>((push) => push ?? link, onError: (_) => link);
 
   // Объединяем входящие deep links и нажатия на push-уведомления в один поток.
   var skipInitial = initial != null;
@@ -89,7 +85,7 @@ class NamoApp extends StatelessWidget {
     required this.incomingLinks,
   });
 
-  final Uri? initialLink;
+  final Future<Uri?> initialLink;
   final Stream<Uri> incomingLinks;
 
   @override

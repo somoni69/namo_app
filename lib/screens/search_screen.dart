@@ -24,6 +24,9 @@ class _SearchScreenState extends State<SearchScreen> {
   final _q = TextEditingController();
   final _scroll = ScrollController();
   final _promosKey = GlobalKey<PromoBannersState>();
+
+  /// Баннеры на экране. Прокрутили ниже — карусель стоит: не рисует кадры и не считает показы.
+  final _promosOn = ValueNotifier(true);
   Timer? _debounce;
   CatalogFilter _f = const CatalogFilter(kind: 'model');
   CatalogOptions _opts = CatalogOptions.fallback;
@@ -47,6 +50,7 @@ class _SearchScreenState extends State<SearchScreen> {
   void initState() {
     super.initState();
     _scroll.addListener(() {
+      _promosOn.value = _scroll.offset < 90 + PromoBanners.bannerHeight; // поле поиска + сам баннер
       if (_scroll.position.extentAfter < 800) _load();
     });
     NamoApi.catalogOptions().then((o) {
@@ -59,6 +63,7 @@ class _SearchScreenState extends State<SearchScreen> {
   void dispose() {
     _q.dispose();
     _scroll.dispose();
+    _promosOn.dispose();
     _debounce?.cancel();
     super.dispose();
   }
@@ -208,7 +213,11 @@ class _SearchScreenState extends State<SearchScreen> {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 14),
-                  child: PromoBanners(key: _promosKey),
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _promosOn,
+                    builder: (context, on, child) => TickerMode(enabled: on, child: child!),
+                    child: PromoBanners(key: _promosKey),
+                  ),
                 ),
               ),
               SliverToBoxAdapter(
@@ -255,13 +264,15 @@ class _SearchScreenState extends State<SearchScreen> {
                 child: AnimatedOpacity(
                   opacity: _replacing ? 1 : 0,
                   duration: const Duration(milliseconds: 200),
-                  child: const Padding(
-                    padding: EdgeInsets.fromLTRB(Ui.pad, 0, Ui.pad, 10),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(Ui.pad, 0, Ui.pad, 10),
                     child: LinearProgressIndicator(
+                      // Без value полоса крутится вечно, даже прозрачная, — экран рисовал бы кадры без остановки.
+                      value: _replacing ? null : 0,
                       minHeight: 2,
                       color: Brand.red,
                       backgroundColor: Brand.line,
-                      borderRadius: BorderRadius.all(Radius.circular(2)),
+                      borderRadius: const BorderRadius.all(Radius.circular(2)),
                     ),
                   ),
                 ),

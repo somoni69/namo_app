@@ -648,7 +648,8 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
   }
 
   Widget _table(dom.Element e) {
-    final head = e.querySelectorAll('thead th').map(_text).toList();
+    final headRow = e.querySelector('thead tr');
+    final head = (headRow?.children ?? e.querySelectorAll('thead th')).map(_text).toList();
     final rows = e.querySelectorAll('tbody tr');
     return Column(
       children: [
@@ -659,18 +660,25 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
             decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.line))),
             child: Wrap(
               spacing: 18,
-              runSpacing: 4,
+              runSpacing: 6,
               children: [
                 for (var i = 0; i < r.children.length; i++)
                   Text.rich(TextSpan(children: [
-                    if (i < head.length) TextSpan(text: '${head[i]}: ', style: BrandText.body(size: 13.5, color: Brand.ink3)),
-                    TextSpan(text: _text(r.children[i]), style: BrandText.body(size: 15, weight: 600, color: Brand.ink)),
+                    if (i < head.length && head[i].isNotEmpty)
+                      TextSpan(text: '${head[i]}: ', style: BrandText.body(size: 13.5, color: Brand.ink3)),
+                    TextSpan(text: _cellText(r.children[i]), style: BrandText.body(size: 15, weight: 600, color: Brand.ink)),
                   ])),
               ],
             ),
           ),
       ],
     );
+  }
+
+  String _cellText(dom.Element cell) {
+    final divs = cell.children.where((c) => c.localName == 'div').toList();
+    if (divs.isEmpty) return _text(cell);
+    return divs.map(_text).where((s) => s.isNotEmpty).join('\n');
   }
 
   Widget _details(dom.Element e, _FormState? form) {

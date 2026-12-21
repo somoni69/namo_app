@@ -51,6 +51,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   String? _error;
   String _cookie = '';
   Timer? _timer;
+  int _polls = 0;
   DateTime _lastTyping = DateTime(2000);
 
   int get _lastId => _msgs.isEmpty ? 0 : _msgs.last.id;
@@ -76,11 +77,23 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _poll();
-      _timer ??= Timer.periodic(const Duration(seconds: 3), (_) => _poll());
+      _startTimer();
     } else if (state == AppLifecycleState.paused) {
-      _timer?.cancel();
-      _timer = null;
+      _stopTimer();
     }
+  }
+
+  void _startTimer() {
+    if (!mounted) return;
+    // Прошлый запрос ещё идёт (слабая связь) — новый не добавляем.
+    _timer ??= Timer.periodic(const Duration(seconds: 3), (_) {
+      if (_polls == 0) _poll();
+    });
+  }
+
+  void _stopTimer() {
+    _timer?.cancel();
+    _timer = null;
   }
 
   Future<void> _start() async {
@@ -98,26 +111,41 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           })
           .catchError((_) {}),
     );
+    // Таймер — до первого запроса: иначе, если чат закрыть раньше ответа, он запустился бы уже после dispose.
+    _startTimer();
     await _poll();
-    _timer ??= Timer.periodic(const Duration(seconds: 3), (_) => _poll());
   }
 
   Future<void> _poll() async {
+    _polls++;
     try {
       final f = await NamoApi.chatFeed(widget.id, after: _lastId);
       if (!mounted) return;
       final fresh = f.messages.where((m) => m.id > _lastId).toList();
-      setState(() {
-        _msgs.addAll(fresh);
-        _status = f.status;
-        _deal = f.deal;
-        _dealDay = f.dealDay;
-        _needPay = f.needPay;
-        _typing = f.peerTyping;
-        _read = f.read;
-        _loaded = true;
-        _error = null;
-      });
+      // Обычно за 3 секунды ничего не меняется — тогда экран не перерисовываем.
+      final changed =
+          fresh.isNotEmpty ||
+          !_loaded ||
+          _error != null ||
+          _status != f.status ||
+          _deal != f.deal ||
+          _dealDay != f.dealDay ||
+          _needPay != f.needPay ||
+          _typing != f.peerTyping ||
+          _read != f.read;
+      if (changed) {
+        setState(() {
+          _msgs.addAll(fresh);
+          _status = f.status;
+          _deal = f.deal;
+          _dealDay = f.dealDay;
+          _needPay = f.needPay;
+          _typing = f.peerTyping;
+          _read = f.read;
+          _loaded = true;
+          _error = null;
+        });
+      }
       if (fresh.isNotEmpty) {
         unawaited(Session.instance.refreshUnread());
         _toBottom();
@@ -127,10 +155,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         if (_canPropose) unawaited(_propose(initial: widget.proposeDay));
       }
     } on NeedLogin {
-      _timer?.cancel();
+      _stopTimer();
       if (mounted) setState(() => _error = 'Войдите снова, чтобы открыть переписку.');
     } catch (e) {
       if (mounted && !_loaded) setState(() => _error = e is SiteException ? e.message : 'Чат не загрузился.');
+    } finally {
+      _polls--;
     }
   }
 
@@ -935,7 +965,7 @@ class _ChatMediaState extends State<_ChatMedia> {
     final c = _c;
     Widget body;
     if (!widget.play) {
-      body = InteractiveViewer(maxScale: 4, child: Center(child: NetImage(widget.url, fit: BoxFit.contain, cookie: widget.cookie)));
+      body = InteractiveViewer(maxScale: 4, child: Center(child: NetImage(widget.url, fit: BoxFit.contain, cookie: widget.cookie, fullRes: true)));
     } else if (_failed) {
       body = Center(child: Text('Не получилось открыть файл', style: BrandText.body(size: 16, color: Colors.white)));
     } else if (c == null || !c.value.isInitialized) {

@@ -633,3 +633,76 @@ class Promo {
     return Promo(id: id, title: title, text: '${j['text'] ?? ''}'.trim(), image: img is String && img.isNotEmpty ? img : null, href: href);
   }
 }
+
+/// Автор в шапке таблицы сравнения (`/compare`).
+class CompareAuthor {
+  const CompareAuthor({
+    required this.id,
+    required this.name,
+    required this.initials,
+    required this.photo,
+    required this.href,
+    this.contact,
+  });
+
+  final String id;
+  final String name;
+  final String initials;
+  final String photo;
+  final String href;
+  final ContactAction? contact;
+
+  CompareAuthor copyWith({ContactAction? contact}) => CompareAuthor(
+        id: id,
+        name: name,
+        initials: initials,
+        photo: photo,
+        href: href,
+        contact: contact ?? this.contact,
+      );
+}
+
+/// Строка проверки в ячейке «Что проверено» сравнения.
+class CompareCheck {
+  const CompareCheck({required this.text, required this.ok});
+  final String text;
+  final bool ok;
+}
+
+/// Одна ячейка сравнения: текст, список «ключ — значение» (цены/соцсети) или галочки проверок.
+class CompareCell {
+  const CompareCell({
+    this.text = '',
+    this.pairs = const [],
+    this.checks = const [],
+    this.bestLabel = '',
+  });
+
+  final String text;
+  final List<SpecItem> pairs;
+  final List<CompareCheck> checks;
+  final String bestLabel;
+
+  bool get isEmpty =>
+      (text.isEmpty || text == '—' || text == '-') && pairs.isEmpty && checks.isEmpty;
+}
+
+/// Строка параметра в сравнении авторов.
+class CompareRow {
+  const CompareRow({required this.label, required this.cells});
+  final String label;
+  final List<CompareCell> cells;
+}
+
+/// Результат разбора `/compare?ids=...`.
+class CompareData {
+  const CompareData({
+    required this.ids,
+    required this.authors,
+    required this.rows,
+  });
+
+  final String ids;
+  final List<CompareAuthor> authors;
+  final List<CompareRow> rows;
+}

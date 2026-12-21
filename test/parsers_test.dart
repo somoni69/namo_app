@@ -50,6 +50,16 @@ const _profile = '''
   <div class="board board-4">$_card</div></section>''';
 
 void main() {
+  test('шапка чата: скрытое «печатает…» не попадает в роль', () {
+    final h = Parse.chatHead(Parse.doc('''
+<header class="chat-head"><div class="chat-head-who"><h1><a href="/p/12">Дина</a></h1>
+<p data-who>Автор, разговор завершён</p>
+<p class="chat-typing" data-typing hidden>печатает<i></i><i></i><i></i></p></div></header>'''));
+    expect(h.name, 'Дина');
+    expect(h.role, 'Автор, разговор завершён');
+    expect(h.profileUrl, '/p/12');
+  });
+
   test('карточка каталога', () {
     final c = Parse.cards(Parse.doc(_card)).single;
     expect(c.id, '12');
@@ -213,6 +223,50 @@ void main() {
     expect(me.payProfile!.title, 'Анкета одобрена: осталось оплатить размещение');
     expect(me.payProfile!.hint, contains('сразу появится в каталоге'));
     expect(me.payProfile!.href, '/me/creator/profile');
+  });
+
+  test('сравнение авторов: имена без инициалов, цены по строкам, проверки, кнопки «Связаться»', () {
+    const html = '''
+<table class="cmp">
+  <thead><tr><td></td>
+    <th scope="col"><a class="cmp-face" href="/p/12"><span class="shield"><span class="ph">Д</span><img src="/img/12/0.jpg?w=360"></span><b>Дина</b></a></th>
+    <th scope="col"><a class="cmp-face" href="/p/15"><span class="shield"><span class="ph">К</span><img src="/img/15/0.jpg?w=360"></span><b>Кимиё</b></a></th>
+  </tr></thead>
+  <tbody>
+    <tr><th scope="row">Кто</th><td>Модель</td><td>Модель</td></tr>
+    <tr><th scope="row">Город</th><td>Душанбе</td><td>Душанбе</td></tr>
+    <tr><th scope="row">Цены</th>
+      <td class="best"><div>Сторис-: <b>300</b></div><div>Reels-: <b>700</b></div><div><b>Съёмка-1200</b></div><small>Дешевле всех</small></td>
+      <td>—</td>
+    </tr>
+    <tr><th scope="row">Что проверено</th>
+      <td><div class="yes"><svg></svg>Анкета</div><div class="no"><svg></svg>Ответы не подтверждены</div></td>
+      <td><div class="yes"><svg></svg>Анкета</div><div class="yes"><svg></svg>Отвечает брендам</div></td>
+    </tr>
+    <tr><th scope="row"><span class="sr">Связаться</span></th>
+      <td><a class="btn btn-red btn-sm" href="/chat/new/12" data-pay="/chat/new/12/pay" data-pay-title="Разговор с автором" data-pay-sum="25">Связаться</a></td>
+      <td><a class="btn btn-red btn-sm" href="/chat/new/15">Связаться</a></td>
+    </tr>
+  </tbody>
+</table>''';
+    final d = Parse.compare(Parse.doc(html), ids: '12,15');
+    expect(d.authors, hasLength(2));
+    expect(d.authors[0].name, 'Дина');
+    expect(d.authors[0].initials, 'Д');
+    expect(d.authors[0].photo, '/img/12/0.jpg?w=360');
+    expect(d.authors[0].contact!.payUrl, '/chat/new/12/pay');
+    expect(d.authors[0].contact!.amount, 25);
+    expect(d.authors[1].name, 'Кимиё');
+    expect(d.authors[1].contact!.href, '/chat/new/15');
+
+    expect(d.rows.map((r) => r.label), ['Кто', 'Город', 'Цены', 'Что проверено']);
+    final prices = d.rows[2].cells[0];
+    expect(prices.bestLabel, 'Дешевле всех');
+    expect(prices.pairs.map((p) => '${p.label}=${p.value}'), ['Сторис=300', 'Reels=700', 'Съёмка=1200']);
+    expect(d.rows[2].cells[1].isEmpty, isTrue);
+
+    final checks0 = d.rows[3].cells[0].checks;
+    expect(checks0.map((c) => '${c.ok}:${c.text}'), ['true:Анкета', 'false:Ответы не подтверждены']);
   });
 
   test('фильтр каталога → адрес', () {
