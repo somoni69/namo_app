@@ -156,6 +156,20 @@ void main() {
     expect(r.facts.single.value, 'Душанбе');
     expect(r.replyUrl, '/b/325/reply');
     expect(r.badges, ['Проверенный бренд']);
+    expect(r.isUrgent, isFalse);
+  });
+
+  test('срочная заявка бренда', () {
+    final r = Parse.requests(
+      Parse.doc('''
+<article class="call"><header class="call-top"><div><h2><a href="/b/99">Бренд X</a></h2></div></header>
+  <p class="call-who"><span class="badge badge-red">Срочно</span> Модели, девушки</p>
+  <p class="call-task">Срочная съёмка</p>
+  <div class="call-foot"><a class="btn" href="/b/99/reply">Откликнуться</a></div>
+</article>'''),
+    ).single;
+    expect(r.isUrgent, isTrue);
+    expect(r.who, 'Модели, девушки');
   });
 
   test('список чатов', () {
@@ -223,6 +237,49 @@ void main() {
     expect(me.payProfile!.title, 'Анкета одобрена: осталось оплатить размещение');
     expect(me.payProfile!.hint, contains('сразу появится в каталоге'));
     expect(me.payProfile!.href, '/me/creator/profile');
+    expect(me.payProfile!.actionLabel, 'Оплатить');
+  });
+
+  test('кабинет автора: ТОП места 1–5 и 6–10 со свободными местами', () {
+    final me = Parse.me(
+      Uri.parse('https://namo.tj/me/creator'),
+      Parse.doc('''
+<header class="dash-head"><div class="dash-head-who"><div><h1>Амина</h1><p><span class="st st-published">Опубликована</span></p></div></div></header>
+<div class="todo todo-top">
+  <div><b>Поднимите анкету в ТОП</b>
+    <small>10 мест на 7 дней.</small>
+    <small>Свободно мест: 1–5 — 2 · 6–10 — 5.</small></div>
+  <div class="row-btns">
+    <form method="post" action="/me/creator/top" data-pay="/me/creator/top" data-pay-next="/me/creator" data-pay-title="ТОП анкеты, места 1–5" data-pay-sum="30">
+      <input type="hidden" name="sub" value="7"><input type="hidden" name="grp" value="1">
+      <button class="btn btn-sm btn-red" type="submit">Места 1–5 — 30 сомони</button></form>
+    <form method="post" action="/me/creator/top" data-pay="/me/creator/top" data-pay-next="/me/creator" data-pay-title="ТОП анкеты, места 6–10" data-pay-sum="20">
+      <input type="hidden" name="sub" value="7"><input type="hidden" name="grp" value="2">
+      <button class="btn btn-sm" type="submit">Места 6–10 — 20 сомони</button></form>
+  </div>
+</div>
+'''),
+    );
+    expect(me.topOffer, isNotNull);
+    expect(me.topOffer!.notes, ['10 мест на 7 дней.', 'Свободно мест: 1–5 — 2 · 6–10 — 5.']);
+    expect(me.topOffer!.actions, hasLength(2));
+    expect(me.topOffer!.actions[0].form, {'sub': '7', 'grp': '1'});
+    expect(me.topOffer!.actions[0].amount, 30);
+    expect(me.topOffer!.actions[1].form, {'sub': '7', 'grp': '2'});
+    expect(me.topOffer!.actions[1].amount, 20);
+    expect(me.payTop!.amount, 30);
+  });
+
+  test('кабинет бренда: остаток контактов', () {
+    final me = Parse.me(
+      Uri.parse('https://namo.tj/me/brand'),
+      Parse.doc('''
+<header class="dash-head"><div class="dash-head-who"><div><h1>Brand A</h1></div></div></header>
+<div class="todos"><div class="todo"><div><b>Контактов на счёте: 8</b><small>За следующие запросы платить не нужно.</small></div></div></div>
+'''),
+    );
+    expect(me.role, 'brand');
+    expect(me.contactsLeft, 8);
   });
 
   test('сравнение авторов: имена без инициалов, цены по строкам, проверки, кнопки «Связаться»', () {
@@ -273,5 +330,46 @@ void main() {
     const f = CatalogFilter(kind: 'model', city: 'Худжанд', fmt: 'barter', hMin: '165', verified: true);
     expect(f.toQuery(), {'kind': 'model', 'city': 'Худжанд', 'fmt': 'barter', 'h_min': '165', 'verified': '1'});
     expect(f.extraCount, 2);
+  });
+
+  test('параметры модели: рост, вес, одежда и обувь в любой записи', () {
+    String show(String raw) {
+      final p = ModelParams.parse(raw);
+      return [p.age, p.height, p.weight, p.clothes, p.shoes].join('|') + (p.complete ? '' : ' +');
+    }
+
+    expect(show('170 рост 52вес'), '|170|52||');
+    expect(show('Рост 178 Вес 71 Размер S-M Обувь 41'), '|178|71|S–M|41');
+    expect(show('1.87 Вес 67 Xl Обувь 43'), '|187|67||43 +');
+    expect(show('20 лет Рост-168 Вес-55'), '20|168|55||');
+    expect(show('20года, рост 1,65, размер одежды S, M, обувь 36'), '20|165||S–M|36');
+    expect(show('1.77 размер одежды l обувь 43'), '|177||L|43');
+    expect(show('182 , размер L, обувь 43'), '|182||L|43');
+    expect(show('Рост 1.70 Размер одежды М.Л Обувь 37'), '|170||M–L|37');
+    expect(show('рост 170 см, вес 48 кг'), '|170|48||');
+    expect(show('185.см 88 кг'), '|185|88||');
+    // Объёмы в цифры не разбираем — исходная строка остаётся на экране.
+    expect(show('173,92-64-94, размер одежды S, обувь 39'), '|173||S|39 +');
+    expect(show(''), '|||| +');
+  });
+
+  test('анкета: цена контакта берётся не из подсказки календаря', () {
+    final p = Parse.profile('5', Parse.doc(
+      '<aside class="slip contact"><div class="free"><p class="slip-note">Нажмите на свободный день.</p></div>'
+      '<a class="btn btn-red" href="/chat/new/5" data-pay="/chat/new/5/pay">Связаться с автором</a>'
+      '<p class="slip-note">Статистика видна после входа. Новый разговор с автором — 1 контакт: подписка от 90 сомони '
+      'в месяц или 15 сомони за контакт. Переписка на сайте и в боте NAMO — один разговор.</p></aside>',
+    ));
+    expect(p.contact!.note, startsWith('Статистика видна после входа'));
+    expect(p.contact!.cost, '1 контакт: подписка от 90 сомони в месяц или 15 сомони за контакт');
+  });
+
+  test('дата заявки — со страницы бренда, у нужной заявки', () {
+    final d = Parse.doc(
+      '<article class="call"><p class="call-what">01.12.2026</p><a class="btn" href="/b/7/reply">Откликнуться</a></article>'
+      '<article class="call"><p class="call-what">18.12.2026</p><a class="btn" href="/b/8/reply">Откликнуться</a></article>',
+    );
+    expect(Parse.requestDate(d, '8'), '18.12.2026');
+    expect(Parse.requestDate(d, '9'), isEmpty);
   });
 }

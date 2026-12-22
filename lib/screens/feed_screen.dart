@@ -9,6 +9,7 @@ import '../api/models.dart';
 import '../api/namo_api.dart';
 import '../api/site_http.dart';
 import '../config.dart';
+import '../nav.dart';
 import '../pay/pay_flow.dart';
 import '../ui/kit.dart';
 import 'author_screen.dart';
@@ -159,9 +160,19 @@ class FeedScreenState extends State<FeedScreen> {
                         ),
                       ),
                     ),
-                    _TopTab('Новые', _tab == 0, () => _go(0)),
-                    _TopTab('Для вас', _tab == 1, () => _go(1)),
-                    _TopTab(_city, _tab == 2, () => _tab == 2 ? _pickCity() : _go(2), more: true),
+                    // Крупный шрифт или длинный город: вкладки прокручиваются, а не вылезают за экран.
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _TopTab('Новые', _tab == 0, () => _go(0)),
+                            _TopTab('Для вас', _tab == 1, () => _go(1)),
+                            _TopTab(_city, _tab == 2, () => _tab == 2 ? _pickCity() : _go(2), more: true),
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -233,6 +244,9 @@ class _Feed extends ChangeNotifier {
   final items = <AuthorCard>[];
   int page = 0;
   bool more = true;
+
+  /// Сколько анкет скрыто за подпиской: после последней карточки говорим об этом.
+  int locked = 0;
   bool loading = false;
   String? error;
 
@@ -253,6 +267,7 @@ class _Feed extends ChangeNotifier {
       items.addAll(r.items.where((e) => e.photo.isNotEmpty && seen.add(e.id)));
       page++;
       more = r.hasMore && r.items.isNotEmpty;
+      locked = r.locked;
     } on SiteException catch (e) {
       error = e.message;
     } catch (_) {
@@ -361,18 +376,64 @@ class _FeedPagerState extends State<_FeedPager> with AutomaticKeepAliveClientMix
           child: PageView.builder(
             controller: _cards,
             scrollDirection: Axis.vertical,
-            itemCount: f.items.length + (f.more ? 1 : 0),
+            itemCount: f.items.length + (f.more || f.locked > 0 ? 1 : 0),
             onPageChanged: (i) {
               _precache(i);
               if (i >= f.items.length - 4) f.load();
             },
             itemBuilder: (context, i) {
-              if (i >= f.items.length) return const Loading(color: Colors.white);
+              if (i >= f.items.length) {
+                return f.more ? const Loading(color: Colors.white) : _FeedLocked(feed: f);
+              }
               return _FeedCard(card: f.items[i]);
             },
           ),
         );
       },
+    );
+  }
+}
+
+/// Конец ленты без подписки: сколько анкет ещё есть и как их открыть.
+class _FeedLocked extends StatelessWidget {
+  const _FeedLocked({required this.feed});
+  final _Feed feed;
+
+  @override
+  Widget build(BuildContext context) {
+    final creator = Session.instance.me?.isCreator ?? false;
+    return Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            'Ещё анкет в каталоге: ${feed.locked}',
+            textAlign: TextAlign.center,
+            style: BrandText.display(size: 26, weight: 900, color: Colors.white),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            creator
+                ? 'Весь каталог видят бренды с подпиской. Вы посмотрели лучшие анкеты этой вкладки.'
+                : 'Без подписки видны первые, лучшие анкеты. С подпиской — весь каталог и контакты, чтобы писать авторам.',
+            textAlign: TextAlign.center,
+            style: BrandText.body(size: 16, color: const Color(0xE6FFFFFF)),
+          ),
+          const SizedBox(height: 22),
+          if (!creator) ...[
+            Btn(
+              'Подписка',
+              onPressed: () async {
+                await Nav.open(context, '/me/brand/plan', title: 'Подписка');
+                await feed.load(reset: true);
+              },
+            ),
+            const SizedBox(height: 10),
+          ],
+          Btn('В начало ленты', kind: BtnKind.white, onPressed: () => feed.toTop?.call()),
+        ],
+      ),
     );
   }
 }
@@ -398,6 +459,9 @@ class _FeedCard extends StatelessWidget {
         return;
       }
       await PayFlow.start(context, c);
+    } on ProfileClosedException {
+      // Срок анкеты закончился: анкета сама объяснит, почему написать нельзя.
+      if (context.mounted) _openProfile(context);
     } on SiteException catch (e) {
       if (context.mounted) toast(context, e.message);
     }

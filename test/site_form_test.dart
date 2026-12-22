@@ -162,4 +162,50 @@ void main() {
     expect(st.pay, isNull);
     expect(st.drop, isNull);
   });
+
+  test('страница «Моя анкета»: выбор срока (1/3/12 месяцев) при unpaid', () {
+    final st = MyProfileState.parse(Parse.doc('''
+<section class="dash-main">
+<section class="panel"><div class="block">
+  <p><span class="st st-unpaid">Ждёт оплаты</span></p>
+  <p>Модератор одобрил анкету. Чтобы её увидели бренды, выберите срок.</p>
+  <div class="row-btns">
+    <form method="post" action="/me/creator/profile/term" data-pay="/me/creator/profile/term" data-pay-next="/me/creator/profile" data-pay-title="Анкета на 1 месяц" data-pay-sum="15" data-pay-done="Анкета выходит.">
+      <input type="hidden" name="id" value="42"><input type="hidden" name="months" value="1">
+      <button class="btn btn-red" type="submit">1 месяц — 15 сомони</button></form>
+    <form method="post" action="/me/creator/profile/term" data-pay="/me/creator/profile/term" data-pay-next="/me/creator/profile" data-pay-title="Анкета на 3 месяца" data-pay-sum="40" data-pay-done="Анкета выходит.">
+      <input type="hidden" name="id" value="42"><input type="hidden" name="months" value="3">
+      <button class="btn" type="submit">3 месяца — 40 сомони</button></form>
+  </div>
+  <div class="row-btns">
+    <form method="post" action="/me/creator/profile/drop" data-confirm="Удалить анкету?" data-confirm-ok="Да, удалить">
+      <input type="hidden" name="id" value="42"><button class="btn" type="submit">Удалить</button></form>
+  </div>
+</div></section></section>'''));
+    expect(st.code, 'unpaid');
+    expect(st.termActions, hasLength(2));
+    expect(st.termActions[0].amount, 15);
+    expect(st.termActions[0].form, {'id': '42', 'months': '1'});
+    expect(st.termActions[0].label, '1 месяц — 15 сомони');
+    expect(st.termActions[1].amount, 40);
+    expect(st.termActions[1].form, {'id': '42', 'months': '3'});
+    expect(st.drop, isNotNull);
+  });
+
+  test('страница «Моя анкета»: срок публикации и продление (published / expired)', () {
+    final st = MyProfileState.parse(Parse.doc('''
+<section class="dash-main">
+<section class="panel"><div class="block">
+  <p><span class="st st-published">Опубликована</span></p>
+  <p>В каталоге до <b>20 января</b>. Продлите заранее — новый срок прибавится к текущему.</p>
+  <div class="row-btns">
+    <form method="post" action="/me/creator/profile/term" data-pay="/me/creator/profile/term" data-pay-next="/me/creator/profile" data-pay-title="Анкета на 1 месяц" data-pay-sum="15">
+      <input type="hidden" name="kind" value="model"><input type="hidden" name="months" value="1">
+      <button class="btn" type="submit">1 месяц — 15 сомони</button></form>
+  </div>
+</div></section></section>'''));
+    expect(st.code, 'published');
+    expect(st.listingText, contains('В каталоге до 20 января'));
+    expect(st.termActions.single.form, {'kind': 'model', 'months': '1'});
+  });
 }

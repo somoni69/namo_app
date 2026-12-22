@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../api/namo_api.dart';
 import '../config.dart';
 import '../nav.dart';
 import 'kit.dart';
@@ -17,7 +18,7 @@ class RequestCard extends StatelessWidget {
     final rest = r.facts.where((f) => f.label != 'Город').toList();
     // Как в макете: задача крупно и жирно, рядом метка; ниже — бренд и кого ищут серым.
     final badge = r.badges.isNotEmpty ? r.badges.first : '';
-    final sub = [r.brand, if (r.who.isNotEmpty) 'ищут ${r.who.toLowerCase()}'].where((s) => s.isNotEmpty).join(' · ');
+    final sub = [r.brand, if (r.who.isNotEmpty) 'кого ищут: ${r.who.toLowerCase()}'].where((s) => s.isNotEmpty).join(' · ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -32,7 +33,13 @@ class RequestCard extends StatelessWidget {
                 style: BrandText.display(size: 18, weight: 800),
               ),
             ),
-            if (badge.isNotEmpty) ...[
+            if (r.isUrgent) ...[
+              const SizedBox(width: 10),
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Tag('Срочно', color: Colors.white, bg: Brand.red),
+              ),
+            ] else if (badge.isNotEmpty) ...[
               const SizedBox(width: 10),
               Padding(
                 padding: const EdgeInsets.only(top: 1),
@@ -51,9 +58,25 @@ class RequestCard extends StatelessWidget {
             Expanded(
               child: Text(city, style: BrandText.body(size: 15, weight: 700, color: Brand.ink)),
             ),
-            for (final f in rest) Text(f.value, style: BrandText.body(size: 15, weight: 700, color: Brand.ink)),
+            FutureBuilder<String>(
+              future: NamoApi.requestDate(r.id),
+              builder: (_, s) => Text(
+                (s.data ?? '').isEmpty ? '' : 'от ${s.data}',
+                style: BrandText.body(size: 14, color: Brand.ink3),
+              ),
+            ),
           ],
         ),
+        for (final f in rest)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(text: '${f.label}: ', style: BrandText.body(size: 15, color: Brand.ink3)),
+                TextSpan(text: f.value, style: BrandText.body(size: 15, weight: 700, color: Brand.ink)),
+              ]),
+            ),
+          ),
         const SizedBox(height: 14),
         Row(
           children: [

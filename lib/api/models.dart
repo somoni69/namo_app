@@ -71,10 +71,13 @@ class AuthorCard {
 }
 
 class CatalogPage {
-  CatalogPage(this.items, this.total, this.hasMore);
+  CatalogPage(this.items, this.total, this.hasMore, {this.locked = 0});
   final List<AuthorCard> items;
   final int total;
   final bool hasMore;
+
+  /// Сколько анкет скрыто за подпиской (`X-Locked`).
+  final int locked;
 }
 
 /// Фото или видео в галерее анкеты.
@@ -118,9 +121,13 @@ class ContactAction {
     this.amount = 0,
     this.label = 'Связаться',
     this.note = '',
+    this.cost = '',
     this.title = '',
     this.form = const {},
   });
+
+  /// Сколько стоит новый разговор, словами сайта: «1 контакт: подписка от 90 сомони в месяц или 15 сомони за контакт».
+  final String cost;
 
   /// Заголовок блока с сайта: «🎁 Подарок новой анкете: ТОП за полцены до …», «Анкета в ТОПе до …».
   final String title;
@@ -186,33 +193,112 @@ class AuthorProfile {
     return null;
   }
 
-  /// Главные цифры для модели: возраст, рост, одежда, обувь.
+  /// Главные цифры для модели: возраст, рост, вес, одежда, обувь.
+  late final ModelParams _params = ModelParams.parse(specValue('Параметры') ?? '');
+
   List<SpecItem> get keyStats {
-    final out = <SpecItem>[];
     final age = specValue('Возраст');
-    if (age != null) {
-      final m = RegExp(r'\d+').firstMatch(age);
-      out.add(SpecItem('Возраст', m?.group(0) ?? age));
-    }
-    final params = specValue('Параметры') ?? '';
-    final h = RegExp(r'[Рр]ост\D{0,3}(\d{2,3})').firstMatch(params);
-    if (h != null) out.add(SpecItem('Рост', h.group(1)!));
-    final cl = RegExp(r'одежд\S*\s+([A-Za-zА-Яа-я0-9]+(?:\s*[-–/]\s*[A-Za-zА-Яа-я0-9]+)?)').firstMatch(params);
-    if (cl != null) {
-      final size = cl.group(1)!.replaceAll(RegExp(r'\s*-\s*'), '–').toUpperCase();
-      out.add(SpecItem('Одежда', size.replaceAll('М', 'M').replaceAll('Х', 'X').replaceAll('Ь', '')));
-    }
-    final sh = RegExp(r'обув\S*\s+(\d{2}(?:[.,]\d)?)').firstMatch(params);
-    if (sh != null) out.add(SpecItem('Обувь', sh.group(1)!));
-    return out;
+    final years = age == null ? _params.age : (RegExp(r'\d+').firstMatch(age)?.group(0) ?? age);
+    return [
+      if (years.isNotEmpty) SpecItem('Возраст', years),
+      if (_params.height.isNotEmpty) SpecItem('Рост', _params.height),
+      if (_params.weight.isNotEmpty) SpecItem('Вес', _params.weight),
+      if (_params.clothes.isNotEmpty) SpecItem('Одежда', _params.clothes),
+      if (_params.shoes.isNotEmpty) SpecItem('Обувь', _params.shoes),
+    ];
   }
 
-  /// Остальные параметры (без «Условий»; «Параметры» — только если не разобраны в цифры).
-  List<SpecItem> get otherSpec {
-    final parsedParams = keyStats.any((s) => s.label != 'Возраст');
-    return spec
-        .where((s) => s.label != 'Условия' && s.label != 'Возраст' && !(s.label == 'Параметры' && parsedParams))
-        .toList();
+  /// Остальные параметры (без «Условий»; «Параметры» — если в цифры разобрано не всё).
+  List<SpecItem> get otherSpec => spec
+      .where((s) => s.label != 'Условия' && s.label != 'Возраст' && !(s.label == 'Параметры' && _params.complete))
+      .toList();
+}
+
+/// Строка «Параметры» анкеты: люди пишут её как угодно — «Рост 161, размер одежды S-M», «1.77 размер L», «170 рост 52вес».
+class ModelParams {
+  const ModelParams({
+    this.age = '',
+    this.height = '',
+    this.weight = '',
+    this.clothes = '',
+    this.shoes = '',
+    this.complete = false,
+  });
+
+  final String age;
+  final String height;
+  final String weight;
+  final String clothes;
+  final String shoes;
+
+  /// Всё, что написано, попало в цифры: исходную строку можно не показывать.
+  final bool complete;
+
+  static RegExp _re(String s) => RegExp(s, caseSensitive: false);
+
+  static const _meters = r'(1[.,]\d{2}|2[.,][01]\d|\d{3})(?!\d)';
+  static const _size = r'(?:[2-5]\s?[xх][lл]|[xх]{0,3}[lл]|[xх]{0,3}s|[mм]|[3-6]\d)(?![a-zа-яё0-9])';
+
+  static final _age = [_re(r'(?<!\d)(\d{2})\s*(?:год|года|лет)(?![а-яё])'), _re(r'возраст\D{0,3}(\d{2})(?!\d)')];
+  static final _height = [
+    _re('рост\\D{0,4}$_meters'),
+    _re(r'(?<![\d.,])(1[.,]\d{2}|\d{3})\s*(?:см\s*)?рост'),
+    _re(r'(?<![\d.,])(1[.,][4-9]\d|1[4-9]\d|20\d)(?!\d)'),
+  ];
+  static final _weight = [
+    _re(r'вес\D{0,3}(\d{2,3})(?!\d)'),
+    _re(r'(?<!\d)(\d{2,3})\s*(?:кг\s*)?вес'),
+    _re(r'(?<!\d)(\d{2,3})\s*кг'),
+  ];
+  static final _clothes = _re('(?:одежд[а-яё]*|размер)[\\s:"«\\-–]{0,4}($_size(?:\\s*[-–/,.и ]\\s*$_size)?)');
+  static final _shoes = _re(r'обув[а-яё]*(?:ъ)?[\s:\-–]{0,3}(\d{2}(?:[.,]5(?!\d))?(?:\s*[-–/, ]\s*\d{2}(?:[.,]5(?!\d))?(?!\d))?)');
+
+  static ModelParams parse(String raw) {
+    if (raw.trim().isEmpty) return const ModelParams();
+    var rest = raw;
+
+    /// Первое подходящее число; найденное вычёркиваем из остатка.
+    String take(List<RegExp> forms, bool Function(int) ok) {
+      for (final re in forms) {
+        for (final m in re.allMatches(rest)) {
+          final v = m.group(1)!;
+          final n = RegExp(r'[.,]').hasMatch(v) ? (double.parse(v.replaceAll(',', '.')) * 100).round() : int.parse(v);
+          if (!ok(n)) continue;
+          rest = rest.replaceRange(m.start, m.end, ' ; ');
+          return '$n';
+        }
+      }
+      return '';
+    }
+
+    String takeText(RegExp re) {
+      final m = re.firstMatch(rest);
+      if (m == null) return '';
+      rest = rest.replaceRange(m.start, m.end, ' ; ');
+      return m.group(1)!.trim();
+    }
+
+    // Обувь и одежда раньше роста: их числа не спутаем с остальными.
+    final shoes = takeText(_shoes).replaceAll(RegExp(r'\s*[-–/ ]\s*|,\s+|,(?=\d{2})'), '–');
+    final clothes = takeText(_clothes)
+        .toUpperCase()
+        .replaceAll('М', 'M')
+        .replaceAll('Х', 'X')
+        .replaceAll('Л', 'L')
+        .replaceAll(RegExp(r'\s*[-–/,.И]\s*|(?<=[A-Z0-9])\s+(?=[A-Z0-9])'), '–');
+    final age = take(_age, (n) => n >= 14 && n <= 80);
+    final weight = take(_weight, (n) => n >= 35 && n <= 180);
+    final height = take(_height, (n) => n >= 140 && n <= 215);
+
+    final left = rest.replaceAll(_re(r'размер[а-яё]*|одежд[а-яё]*|обув[а-яё]*|рост|вес|возраст|см|кг|год[а-я]*|лет|(?<![а-яё])и(?![а-яё])'), '');
+    return ModelParams(
+      age: age,
+      height: height,
+      weight: weight,
+      clothes: clothes,
+      shoes: shoes,
+      complete: !RegExp(r'[0-9A-Za-zА-Яа-яЁё]').hasMatch(left),
+    );
   }
 }
 
@@ -229,6 +315,7 @@ class BrandRequest {
     required this.badges,
     required this.replyUrl,
     required this.meta,
+    this.isUrgent = false,
   });
 
   final String id;
@@ -245,6 +332,9 @@ class BrandRequest {
 
   /// «1 отзыв».
   final String meta;
+
+  /// Срочная заявка бренда (`<span class="badge badge-red">Срочно</span>`).
+  final bool isUrgent;
 
   String get detailsUrl => '/b/$id';
 }
@@ -385,10 +475,24 @@ class ChatHead {
 
 /// Пункт меню кабинета: подпись, подсказка и адрес.
 class CabinetLink {
-  CabinetLink(this.title, this.href, {this.hint = ''});
+  CabinetLink(this.title, this.href, {this.hint = '', this.actionLabel = ''});
   final String title;
   final String href;
   final String hint;
+  final String actionLabel;
+}
+
+/// Блок «ТОП в каталоге» (места 1–5 и 6–10, остаток мест и кнопки оплаты).
+class TopOffer {
+  const TopOffer({
+    required this.title,
+    this.notes = const [],
+    this.actions = const [],
+  });
+
+  final String title;
+  final List<String> notes;
+  final List<ContactAction> actions;
 }
 
 class Kpi {
@@ -411,7 +515,9 @@ class Me {
     required this.tips,
     required this.replies,
     required this.payTop,
+    this.topOffer,
     this.payProfile,
+    this.contactsLeft,
     required this.hasProfile,
   });
 
@@ -428,11 +534,17 @@ class Me {
   final List<CabinetLink> tips;
   final List<MyReply> replies;
 
-  /// Кнопка «Поднять в ТОП» (как на сайте, с оплатой).
+  /// Первая кнопка «Поднять в ТОП» (обратная совместимость).
   final ContactAction? payTop;
 
-  /// Баннер «Анкета одобрена: осталось оплатить размещение» со страницы `/me/creator`.
+  /// Полный блок ТОП со всеми группами мест (1–5, 6–10) и числом свободных мест.
+  final TopOffer? topOffer;
+
+  /// Баннер «Анкета одобрена: осталось выбрать срок» / «Продлить» со страницы `/me/creator`.
   final CabinetLink? payProfile;
+
+  /// Сколько контактов осталось у бренда (если отображается на `/me/brand`).
+  final int? contactsLeft;
   final bool hasProfile;
 
   bool get isBrand => role == 'brand';
@@ -553,7 +665,7 @@ class CatalogOptions {
       SpecItem('Модели', 'model'),
       SpecItem('Блогеры', 'blogger'),
       SpecItem('SMM-специалисты', 'smm'),
-      SpecItem('Ведущие, фотографы, визажисты', 'pro'),
+      SpecItem('Ведущие, фотографы, визажисты, дизайнеры', 'pro'),
     ],
     cities: const ['Душанбе', 'Худжанд', 'Турсунзаде'],
     sorts: [SpecItem('По рейтингу NAMO', 'rating'), SpecItem('Новые', 'new'), SpecItem('Популярные', 'popular')],

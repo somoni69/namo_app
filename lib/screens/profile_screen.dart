@@ -144,7 +144,7 @@ class _Cabinet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final published = me.statusCode == 'published' || me.status.toLowerCase().contains('опублик');
-    final unpaid = me.statusCode == 'unpaid';
+    final needsAction = me.statusCode == 'unpaid' || me.statusCode == 'expired';
     final kpis = me.kpis.where((k) => k.value.isNotEmpty).take(2).toList();
     final tip = me.tips.isNotEmpty ? me.tips.first : null;
     return Padding(
@@ -181,7 +181,7 @@ class _Cabinet extends StatelessWidget {
                       const SizedBox(height: 8),
                       published
                           ? Tag(me.status)
-                          : unpaid
+                          : needsAction
                           ? Tag(me.status, color: Brand.red, bg: Ui.redSoft)
                           : Tag(me.status, color: Brand.ink2, bg: Brand.sheet),
                     ],
@@ -198,15 +198,21 @@ class _Cabinet extends StatelessWidget {
               button: 'Выбрать',
               onTap: () => onOpen('/me', 'Кабинет'),
             )
-          else if (unpaid || me.payProfile != null)
+          else if (needsAction || me.payProfile != null)
             _RedCard(
               title: me.payProfile?.title.isNotEmpty == true
                   ? me.payProfile!.title
-                  : 'Анкета одобрена: осталось оплатить размещение',
+                  : (me.statusCode == 'expired'
+                        ? 'Анкета скрыта: срок закончился'
+                        : 'Анкета одобрена: осталось выбрать срок'),
               text: me.payProfile?.hint.isNotEmpty == true
                   ? me.payProfile!.hint
-                  : 'После оплаты анкета сразу появится в каталоге и в Telegram-канале.',
-              button: 'Оплатить',
+                  : (me.statusCode == 'expired'
+                        ? 'Продлите — анкета сразу появится снова.'
+                        : '1, 3 или 12 месяцев. После оплаты анкета сразу появится в каталоге и в Telegram-канале.'),
+              button: me.payProfile?.actionLabel.isNotEmpty == true
+                  ? me.payProfile!.actionLabel
+                  : (me.statusCode == 'expired' ? 'Продлить' : 'Выбрать срок'),
               onTap: () => onOpen(me.payProfile?.href ?? '/me/creator/profile', 'Моя анкета'),
             )
           else if (me.isCreator && !me.hasProfile)
@@ -230,7 +236,19 @@ class _Cabinet extends StatelessWidget {
               button: 'Разместить объявление',
               onTap: () => onOpen('/add/brand', 'Объявление'),
             ),
-          if (me.payTop != null) ...[const SizedBox(height: 12), _TopCard(action: me.payTop!)],
+          if (me.topOffer != null)
+            ...[const SizedBox(height: 12), _TopCard(offer: me.topOffer!)]
+          else if (me.payTop != null)
+            ...[
+              const SizedBox(height: 12),
+              _TopCard(
+                offer: TopOffer(
+                  title: me.payTop!.title.isNotEmpty ? me.payTop!.title : me.payTop!.payTitle,
+                  notes: [if (me.payTop!.note.isNotEmpty) me.payTop!.note],
+                  actions: [me.payTop!],
+                ),
+              ),
+            ],
           if (kpis.isNotEmpty) ...[
             const SizedBox(height: 22),
             Row(
@@ -279,6 +297,16 @@ class _Cabinet extends StatelessWidget {
             ),
           ],
           if (me.isBrand) ...[
+            _Item(
+              icon: Icons.workspace_premium_outlined,
+              title: me.contactsLeft != null ? 'Подписка · контактов: ${me.contactsLeft}' : 'Подписка',
+              onTap: () => onOpen('/me/brand/plan', 'Подписка'),
+            ),
+            _Item(
+              icon: Icons.ads_click_outlined,
+              title: 'Реклама',
+              onTap: () => onOpen('/me/brand/promo', 'Реклама'),
+            ),
             _Item(
               icon: Icons.campaign_outlined,
               title: 'Мои объявления',
@@ -348,8 +376,8 @@ class _RedCard extends StatelessWidget {
 }
 
 class _TopCard extends StatelessWidget {
-  const _TopCard({required this.action});
-  final ContactAction action;
+  const _TopCard({required this.offer});
+  final TopOffer offer;
 
   @override
   Widget build(BuildContext context) {
@@ -366,22 +394,30 @@ class _TopCard extends StatelessWidget {
             children: [
               const Tag('ТОП', color: Colors.white, bg: Brand.red),
               const SizedBox(width: 8),
-              Expanded(child: Text(action.title.isNotEmpty ? action.title : action.payTitle, style: BrandText.display(size: 17, weight: 800))),
+              Expanded(
+                child: Text(
+                  offer.title.isNotEmpty ? offer.title : 'Поднимите анкету в ТОП',
+                  style: BrandText.display(size: 17, weight: 800),
+                ),
+              ),
             ],
           ),
-          if (action.note.isNotEmpty) ...[
+          for (final note in offer.notes) ...[
             const SizedBox(height: 8),
-            Text(action.note, style: BrandText.body(size: 14)),
+            Text(note, style: BrandText.body(size: 14)),
           ],
-          const SizedBox(height: 12),
-          Btn(
-            action.label.isEmpty ? 'Поднять в ТОП' : action.label,
-            height: 46,
-            onPressed: () async {
-              await PayFlow.start(context, action);
-              await Session.instance.refresh();
-            },
-          ),
+          for (var i = 0; i < offer.actions.length; i++) ...[
+            SizedBox(height: i == 0 ? 12 : 8),
+            Btn(
+              offer.actions[i].label.isEmpty ? 'Поднять в ТОП' : offer.actions[i].label,
+              kind: i == 0 ? BtnKind.red : BtnKind.outline,
+              height: 46,
+              onPressed: () async {
+                await PayFlow.start(context, offer.actions[i]);
+                await Session.instance.refresh();
+              },
+            ),
+          ],
         ],
       ),
     );

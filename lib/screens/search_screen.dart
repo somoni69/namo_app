@@ -7,6 +7,7 @@ import '../api/models.dart';
 import '../api/namo_api.dart';
 import '../api/site_http.dart' show SiteException;
 import '../config.dart';
+import '../nav.dart';
 import '../ui/author_tile.dart';
 import '../ui/day_calendar.dart';
 import '../ui/kit.dart';
@@ -33,6 +34,7 @@ class _SearchScreenState extends State<SearchScreen> {
   final _items = <AuthorCard>[];
   int _page = 0;
   bool _more = true;
+  int _locked = 0;
   bool _loading = false;
   String? _error;
   int _run = 0;
@@ -75,6 +77,7 @@ class _SearchScreenState extends State<SearchScreen> {
       if (!_replacing) _items.clear();
       _page = 0;
       _more = true;
+      _locked = 0;
       _loading = false;
       _error = null;
     }
@@ -95,6 +98,7 @@ class _SearchScreenState extends State<SearchScreen> {
         _items.addAll(r.items.where((e) => seen.add(e.id)));
         _page++;
         _more = r.hasMore && r.items.isNotEmpty;
+        _locked = r.locked;
       });
     } on SiteException catch (e) {
       if (run == _run && mounted) {
@@ -149,6 +153,13 @@ class _SearchScreenState extends State<SearchScreen> {
       builder: (ctx) => _FilterSheet(filter: _f, options: _opts),
     );
     if (f != null) _set(f);
+  }
+
+  static String _pluralProfile(int n) {
+    final m10 = n % 10, m100 = n % 100;
+    if (m10 == 1 && m100 != 11) return 'анкета';
+    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return 'анкеты';
+    return 'анкет';
   }
 
   /// Сколько фильтров выбрано сверх обычного (модели, любой город и условия) — число на кнопке фильтров.
@@ -327,6 +338,42 @@ class _SearchScreenState extends State<SearchScreen> {
                           child: AuthorTile(card: c, aspect: .82),
                         );
                       }, childCount: _items.length),
+                    ),
+                  ),
+                ),
+              if (_locked > 0 && !_more && !_loading && _items.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(Ui.pad, 20, Ui.pad, 0),
+                    child: Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: Brand.sheet,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Ещё $_locked ${_pluralProfile(_locked)} — откройте подпиской',
+                            style: BrandText.display(size: 18, weight: 800),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Без подписки видны первые лучшие анкеты. С подпиской — весь каталог и контакты, чтобы написать авторам в чат NAMO.',
+                            style: BrandText.body(size: 14.5, color: Brand.ink2),
+                          ),
+                          const SizedBox(height: 14),
+                          Btn(
+                            'Подписка',
+                            height: 46,
+                            onPressed: () async {
+                              await Nav.open(context, '/me/brand/plan', title: 'Подписка');
+                              if (mounted) await _load(reset: true);
+                            },
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

@@ -421,6 +421,8 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
         return [_heading(e, 28, 900, top: 6)];
       case 'h2':
         return [_heading(e, 21, 800, top: 18)];
+      case 'legend' when e.children.any((x) => !_isInline(x) && !_skip(x)):
+        return _blocks(e, form); // заголовок шага и пояснение под ним — отдельными строками
       case 'h3' || 'h4' || 'legend' || 'summary':
         return [_heading(e, 17, 800, top: 12)];
       case 'p' || 'blockquote' || 'figcaption' || 'caption':
@@ -466,6 +468,8 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
       // «Настройки | Уведомления» — в приложении это разные экраны (уведомления — с колокольчика), вкладки не нужны.
       const split = {'/me/settings', '/me/notifications'};
       if (e.children.every((a) => split.contains(Uri.tryParse(a.attributes['href'] ?? '')?.path))) return const [];
+      // Одна активная вкладка (например, единственный список «Избранное 2») только дублирует заголовок экрана.
+      if (e.children.length == 1 && e.children.first.attributes['aria-current'] != null) return const [];
       return [
         SizedBox(
           height: 52,
@@ -487,7 +491,20 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
       ];
     }
     if (c.contains('badge') || c.contains('st')) {
-      return [Align(alignment: Alignment.centerLeft, child: Tag(_text(e), color: Brand.ink2, bg: Brand.sheet))];
+      final red = c.contains('badge-red');
+      return [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Tag(
+            _text(e),
+            color: red ? Colors.white : Brand.ink2,
+            bg: red ? Brand.red : Brand.sheet,
+          ),
+        ),
+      ];
+    }
+    if (c.contains('plan') && e.querySelector('h3') != null) {
+      return [_planCard(e)];
     }
     final inner = _blocks(e, form);
     if (inner.isEmpty) return const [];
@@ -517,6 +534,179 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
         padding: EdgeInsets.only(top: top, bottom: 6),
         child: Text(_text(e), style: BrandText.display(size: size, weight: weight)),
       );
+
+  Widget _planCard(dom.Element e) {
+    final isMine = e.classes.contains('is-mine');
+    final title = _text(e.querySelector('h3'));
+    final contactsText = _text(e.querySelector('.plan-n'));
+    final priceText = _text(e.querySelector('.plan-price'));
+    final note = e.children
+        .where((ch) => ch.localName == 'p' && !ch.classes.contains('plan-n') && !ch.classes.contains('plan-price'))
+        .map(_text)
+        .where((s) => s.isNotEmpty)
+        .join('\n');
+
+    final priceMatch = RegExp(r'^(\d[\d\s]*)\s*(.*)$').firstMatch(priceText);
+    final priceNumStr = priceMatch?.group(1)?.trim() ?? '';
+    final priceUnit = priceMatch?.group(2)?.trim() ?? '';
+    final priceVal = int.tryParse(priceNumStr.replaceAll(RegExp(r'\s+'), ''));
+    final contactsVal = int.tryParse(RegExp(r'\d+').firstMatch(contactsText)?.group(0) ?? '');
+    String perContact = '';
+    if (priceVal != null && priceVal > 0 && contactsVal != null && contactsVal > 0) {
+      final ratio = priceVal / contactsVal;
+      final formatted = ratio == ratio.roundToDouble()
+          ? '${ratio.round()}'
+          : ratio.toStringAsFixed(1).replaceAll('.', ',');
+      perContact = '$formatted сом. за контакт';
+    }
+
+    final formEl = e.querySelector('form');
+    final btnEl = formEl?.querySelector('button');
+    final btnLabel = _text(btnEl).isNotEmpty ? _text(btnEl) : (isMine ? 'Продлить' : 'Выбрать');
+    final formState = formEl == null ? null : _forms.putIfAbsent(formEl, () => _FormState(formEl));
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(vertical: 7),
+      decoration: BoxDecoration(
+        color: isMine ? const Color(0xFFFFFCFC) : Brand.studio,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isMine ? Brand.red : Brand.line,
+          width: isMine ? 1.6 : 1,
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0A0B0B0C),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (isMine) ...[
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Tag('Ваш тариф', color: Colors.white, bg: Brand.red),
+            ),
+            const SizedBox(height: 10),
+          ],
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: BrandText.display(size: 21, weight: 800, color: Brand.ink),
+                    ),
+                    if (contactsText.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: isMine ? Ui.redSoft : Brand.sheet,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.forum_outlined,
+                              size: 15,
+                              color: isMine ? Brand.red : Brand.ink2,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                contactsText,
+                                style: BrandText.body(
+                                  size: 13.5,
+                                  weight: 700,
+                                  color: isMine ? Brand.red : Brand.ink,
+                                ).copyWith(height: 1.15),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (priceText.isNotEmpty) ...[
+                const SizedBox(width: 12),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      priceNumStr.isNotEmpty ? priceNumStr : priceText,
+                      style: BrandText.display(
+                        size: 30,
+                        weight: 900,
+                        color: isMine ? Brand.red : Brand.ink,
+                      ).copyWith(height: 1.05),
+                    ),
+                    if (priceUnit.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        '$priceUnit / 30 дн.',
+                        style: BrandText.body(size: 12.5, color: Brand.ink3).copyWith(height: 1.2),
+                      ),
+                    ],
+                    if (perContact.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        perContact,
+                        style: BrandText.body(
+                          size: 12,
+                          weight: 600,
+                          color: isMine ? Brand.red : Brand.ink2,
+                        ).copyWith(height: 1.2),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ],
+          ),
+          if (note.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 1),
+                  child: Icon(Icons.insights_outlined, size: 16, color: Brand.ink2),
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    note,
+                    style: BrandText.body(size: 13.5, weight: 500, color: Brand.ink2).copyWith(height: 1.3),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (formState != null) ...[
+            const SizedBox(height: 16),
+            Btn(
+              btnLabel,
+              height: 46,
+              kind: isMine ? BtnKind.red : BtnKind.dark,
+              onPressed: () => _submitForm(formState, btnEl),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
   Widget _notice(Widget child, dom.CssClassSet c) {
     final bad = c.contains('err-summary') || c.contains('msg-fix');
@@ -957,6 +1147,8 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
   Widget _button(dom.Element b, _FormState? form) {
     final label = _text(b);
     if (label.isEmpty) return const SizedBox.shrink();
+    // У формы поиска «Найти» — значок внутри поля (_SearchInput), отдельная кнопка не нужна.
+    if (form != null && form.isSearch) return const SizedBox.shrink();
     final hasRedSibling = form != null && form.element.querySelector('.btn-red') != null;
     final red = b.classes.contains('btn-red') ||
         (!hasRedSibling && (b.attributes['type'] ?? 'submit') == 'submit' && b.classes.contains('btn-lg'));
@@ -992,8 +1184,18 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
       );
     }
     if (tag == 'input' && type == 'file') return _FileField(input: e, form: form);
-    if (tag == 'select') return _SelectField(select: e, form: form);
+    if (tag == 'select') {
+      return _SelectField(select: e, form: form, onPicked: form.isSearch ? () => _submitForm(form, null) : null);
+    }
     final ctrl = form.controller(e);
+    if (type == 'search') {
+      return _SearchInput(
+        ctrl: ctrl,
+        hint: e.attributes['placeholder'] ?? 'Поиск',
+        maxLength: int.tryParse(e.attributes['maxlength'] ?? ''),
+        onSubmit: () => _submitForm(form, null),
+      );
+    }
     final password = type == 'password';
     final mode = e.attributes['inputmode'] ?? '';
     return Padding(
@@ -1052,6 +1254,10 @@ class _FormState {
   final _checked = <dom.Element, bool>{};
   final _selects = <dom.Element, String>{};
   final _files = <dom.Element, List<XFile>>{};
+
+  /// Форма поиска на странице (`<form role="search">` с полем `type="search"`).
+  late final bool isSearch =
+      element.attributes['role'] == 'search' && element.querySelector('input[type=search]') != null;
 
   TextEditingController controller(dom.Element e) => _ctrls.putIfAbsent(
         e,
@@ -1149,6 +1355,80 @@ class _FormView extends StatelessWidget {
   }
 }
 
+/// Поле поиска, как во вкладке «Поиск»: лупа слева, справа — «Найти» (набрали новое) или «Очистить» (уже нашли).
+class _SearchInput extends StatefulWidget {
+  const _SearchInput({required this.ctrl, required this.hint, required this.maxLength, required this.onSubmit});
+
+  final TextEditingController ctrl;
+  final String hint;
+  final int? maxLength;
+  final VoidCallback onSubmit;
+
+  @override
+  State<_SearchInput> createState() => _SearchInputState();
+}
+
+class _SearchInputState extends State<_SearchInput> {
+  /// Что искали в последний раз: страница пришла с этим словом.
+  late String _asked = widget.ctrl.text.trim();
+
+  void _submit() {
+    FocusScope.of(context).unfocus();
+    setState(() => _asked = widget.ctrl.text.trim());
+    widget.onSubmit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: widget.ctrl,
+        builder: (context, v, _) {
+          final text = v.text.trim();
+          return TextField(
+            controller: widget.ctrl,
+            maxLength: widget.maxLength,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => _submit(),
+            style: BrandText.body(size: 17, color: Brand.ink, weight: 500),
+            decoration: InputDecoration(
+              hintText: widget.hint,
+              hintStyle: BrandText.body(size: 17, color: Brand.ink3),
+              counterText: '',
+              filled: true,
+              fillColor: Brand.sheet,
+              prefixIcon: const Icon(Icons.search_rounded, color: Brand.ink),
+              suffixIcon: text != _asked
+                  ? IconButton(
+                      tooltip: 'Найти',
+                      icon: const Icon(Icons.arrow_forward_rounded, color: Brand.red),
+                      onPressed: _submit,
+                    )
+                  : text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Очистить',
+                      icon: const Icon(Icons.close_rounded, color: Brand.ink3),
+                      onPressed: () {
+                        widget.ctrl.clear();
+                        _submit();
+                      },
+                    ),
+              contentPadding: const EdgeInsets.symmetric(vertical: 16),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(Ui.radius), borderSide: BorderSide.none),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(Ui.radius),
+                borderSide: const BorderSide(color: Brand.ink, width: 1.4),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _TextInput extends StatefulWidget {
   const _TextInput({
     required this.ctrl,
@@ -1220,9 +1500,12 @@ class _TextInputState extends State<_TextInput> {
 }
 
 class _SelectField extends StatefulWidget {
-  const _SelectField({required this.select, required this.form});
+  const _SelectField({required this.select, required this.form, this.onPicked});
   final dom.Element select;
   final _FormState form;
+
+  /// Выбрали значение (в поиске список обновляется сразу).
+  final VoidCallback? onPicked;
 
   @override
   State<_SelectField> createState() => _SelectFieldState();
@@ -1252,7 +1535,9 @@ class _SelectFieldState extends State<_SelectField> {
               borderRadius: BorderRadius.circular(Ui.radius),
               onTap: () async {
                 final v = await pickOne(context, title: label.isEmpty ? 'Выберите' : label, options: opts, current: value);
-                if (v != null) setState(() => widget.form.setSelect(widget.select, v));
+                if (v == null || !mounted) return;
+                setState(() => widget.form.setSelect(widget.select, v));
+                widget.onPicked?.call();
               },
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),

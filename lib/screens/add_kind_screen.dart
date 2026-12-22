@@ -29,7 +29,7 @@ class _AddKindScreenState extends State<AddKindScreen> {
     'blogger': ('Ведёте блог: Instagram, TikTok, Telegram или YouTube', Icons.campaign_outlined),
     'model': ('Снимаетесь для брендов, каталогов и рекламы', Icons.photo_camera_front_outlined),
     'smm': ('Ведёте соцсети брендов, снимаете и монтируете контент', Icons.trending_up_rounded),
-    'pro': ('Ведёте мероприятия, фотографируете, делаете макияж, выступаете', Icons.mic_none_rounded),
+    'pro': ('Ведёте мероприятия, фотографируете, делаете макияж, выступаете, занимаетесь дизайном', Icons.mic_none_rounded),
   };
 
   static final _fallback = [
@@ -37,7 +37,7 @@ class _AddKindScreenState extends State<AddKindScreen> {
       ('blogger', 'Блогер'),
       ('model', 'Модель'),
       ('smm', 'SMM-специалист'),
-      ('pro', 'Ведущий, фотограф, визажист, артист'),
+      ('pro', 'Ведущий, фотограф, визажист, артист, дизайнер'),
     ])
       _Kind(e.$1, e.$2, _known[e.$1]!.$1, _known[e.$1]!.$2),
   ];

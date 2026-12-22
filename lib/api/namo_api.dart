@@ -24,7 +24,8 @@ abstract final class NamoApi {
     final items = await compute(_parseCards, res.body);
     final total = int.tryParse(res.headers['x-total'] ?? '') ?? items.length;
     final more = res.headers['x-more'] == '1';
-    return CatalogPage(items, total, more);
+    final locked = int.tryParse(res.headers['x-locked'] ?? '') ?? 0;
+    return CatalogPage(items, total, more, locked: locked);
   }
 
   static Future<CatalogOptions>? _optionsLoad;
@@ -83,6 +84,20 @@ abstract final class NamoApi {
     final res = await _http.get('/p/$id');
     if (res.status == 404) throw SiteException('Анкета снята с публикации.');
     if (!res.ok) throw SiteException('Анкета не загрузилась (${res.status}).');
+    if (res.body.contains('wrap lost')) {
+      final doc = Parse.doc(res.body);
+      final closedH1 = doc.querySelector('section.lost .empty h1');
+      if (closedH1 != null) {
+        final p = (doc.querySelector('section.lost .empty p')?.text ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+        final btn = doc.querySelector('section.lost .empty a.btn-red');
+        throw ProfileClosedException(
+          title: closedH1.text.replaceAll(RegExp(r'\s+'), ' ').trim(),
+          text: p,
+          actionLabel: (btn?.text ?? '').trim().isNotEmpty ? btn!.text.trim() : 'Весь каталог',
+          actionHref: btn?.attributes['href'] ?? '/catalog',
+        );
+      }
+    }
     final realId = RegExp(r'/p/(\d+)').firstMatch(res.url.path)?.group(1) ?? id;
     return compute(_parseProfile, (id: realId, body: res.body));
   }
@@ -102,6 +117,22 @@ abstract final class NamoApi {
     final res = await _http.get('/requests');
     if (!res.ok) throw SiteException('Заявки не загрузились (${res.status}).');
     return Parse.requests(Parse.doc(res.body));
+  }
+
+  static final _requestDates = <String, Future<String>>{};
+
+  /// Когда опубликована заявка («18.12.2026»). Пусто — сайт не сказал или нет связи.
+  static Future<String> requestDate(String id) => _requestDates[id] ??= _loadRequestDate(id);
+
+  static Future<String> _loadRequestDate(String id) async {
+    try {
+      final res = await _http.get('/b/$id');
+      if (res.ok) return Parse.requestDate(Parse.doc(res.body), id);
+    } catch (_) {
+      // нет связи — карточка останется без даты, в следующий раз спросим снова
+    }
+    _requestDates.remove(id);
+    return '';
   }
 
   // ─────────────── вход ───────────────
@@ -533,6 +564,21 @@ CatalogOptions _parseOptions(String body) => Parse.catalogOptions(Parse.doc(body
 AuthorProfile _parseProfile(({String id, String body}) a) => Parse.profile(a.id, Parse.doc(a.body));
 
 class NeedLogin implements Exception {}
+
+/// Срок анкеты автора закончился: сайт вернул страницу `profile_closed.html`.
+class ProfileClosedException implements Exception {
+  const ProfileClosedException({
+    required this.title,
+    required this.text,
+    required this.actionLabel,
+    required this.actionHref,
+  });
+
+  final String title;
+  final String text;
+  final String actionLabel;
+  final String actionHref;
+}
 
 class TelegramLogin {
   TelegramLogin(this.token, this.code, this.link);

@@ -18,7 +18,12 @@ import '../ui/dialogs.dart';
 /// 3) SmartPay на весь экран внутри приложения, приложение ждёт ответа сайта
 ///    `/pay/state/<ключ>;` 4) «Оплата прошла» → дальше (data-pay-next).
 abstract final class PayFlow {
-  static Future<void> start(BuildContext context, ContactAction a, {Map<String, String> form = const {}}) async {
+  static Future<void> start(
+    BuildContext context,
+    ContactAction a, {
+    Map<String, String> form = const {},
+    bool navigateOnDone = true,
+  }) async {
     final readyToken = a.payToken;
     if (readyToken != null && readyToken.isNotEmpty) {
       await openToken(
@@ -27,7 +32,7 @@ abstract final class PayFlow {
         title: a.payTitle,
         amount: a.amount,
         payDone: a.payDone,
-        next: a.href,
+        next: navigateOnDone ? a.href : null,
       );
       return;
     }
@@ -91,7 +96,7 @@ abstract final class PayFlow {
     if (!context.mounted) return;
     switch (st) {
       case 'paid':
-        await _done(context, a, amount);
+        await _done(context, a, amount, navigateOnDone: navigateOnDone);
       case 'closed' || 'notfound':
         await _fail(context, 'Эта ссылка на оплату больше не действует. Нажмите ещё раз: откроем новую.');
       default:
@@ -198,8 +203,14 @@ abstract final class PayFlow {
     );
   }
 
-  static Future<void> _done(BuildContext context, ContactAction a, int amount) =>
-      _showDone(context, title: a.payTitle, amount: amount, payDone: a.payDone, next: a.href);
+  static Future<void> _done(BuildContext context, ContactAction a, int amount, {bool navigateOnDone = true}) =>
+      _showDone(
+        context,
+        title: a.payTitle,
+        amount: amount,
+        payDone: a.payDone,
+        next: navigateOnDone ? a.href : null,
+      );
 
   static Future<void> _showDone(
     BuildContext context, {

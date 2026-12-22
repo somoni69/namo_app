@@ -127,6 +127,13 @@ abstract final class Parse {
     ContactAction? contact;
     final c = d.querySelector('aside.contact a.btn-red') ?? d.querySelector('[data-sticky-cta] a.btn-red');
     if (c != null) {
+      // В блоке бывает и подсказка календаря «Нажмите на свободный день…» (.free): она не про цену и вход.
+      final notes = d
+          .querySelectorAll('aside.contact .slip-note')
+          .where((e) => e.parent?.classes.contains('free') != true)
+          .map(_t)
+          .toList();
+      final note = notes.isEmpty ? '' : notes.first;
       contact = ContactAction(
         href: c.attributes['data-go'] ?? c.attributes['href'] ?? '/chat/new/$id',
         payUrl: c.attributes['data-pay'],
@@ -134,7 +141,8 @@ abstract final class Parse {
         payDone: c.attributes['data-pay-done'] ?? '',
         amount: int.tryParse(c.attributes['data-pay-sum'] ?? '') ?? 0,
         label: _t(c),
-        note: _t(d.querySelector('aside.contact .slip-note')),
+        note: note,
+        cost: RegExp(r'Новый разговор с автором — ([^.]+)\.').firstMatch(note)?.group(1)?.trim() ?? '',
       );
     }
 
@@ -172,6 +180,11 @@ abstract final class Parse {
           .map((r) => SpecItem(_t(r.querySelector('dt')), _t(r.querySelector('dd'))))
           .where((s) => s.label.isNotEmpty)
           .toList();
+      final whoEl = a.querySelector('.call-who');
+      final whoClone = whoEl?.clone(true);
+      final urgentBadge = whoEl?.querySelector('.badge');
+      final isUrgent = urgentBadge != null && _t(urgentBadge).toLowerCase().contains('сроч');
+      whoClone?.querySelectorAll('.badge').forEach((b) => b.remove());
       final reply = a.querySelector('.call-foot a.btn');
       out.add(
         BrandRequest(
@@ -179,16 +192,26 @@ abstract final class Parse {
           brand: _t(link),
           logo: a.querySelector('.firm-logo img')?.attributes['src'],
           initials: _t(a.querySelector('.firm-logo span')),
-          who: _t(a.querySelector('.call-who')),
+          who: _t(whoClone),
           task: _t(a.querySelector('.call-task')),
           facts: facts,
           badges: a.querySelectorAll('.call-badges .badge').map(_t).toList(),
           replyUrl: reply?.attributes['href'] ?? '/b/$id/reply',
           meta: _t(a.querySelector('.call-what')),
+          isUrgent: isUrgent,
         ),
       );
     }
     return out;
+  }
+
+  /// Дата заявки на странице бренда `/b/<id>`: в общем списке сайт её не показывает.
+  static String requestDate(Document d, String id) {
+    for (final a in d.querySelectorAll('article.call')) {
+      if (a.querySelector('a[href="/b/$id/reply"]') == null) continue;
+      return RegExp(r'\d{2}\.\d{2}\.\d{4}').firstMatch(_t(a.querySelector('.call-what')))?.group(0) ?? '';
+    }
+    return '';
   }
 
   // ─────────────────────────── уведомления ───────────────────────────
@@ -376,35 +399,52 @@ abstract final class Parse {
       }
     }
 
-    ContactAction? top;
-    final topForm = d.querySelector('form[action="/me/creator/top"]');
-    if (topForm != null) {
-      top = ContactAction(
-        href: topForm.attributes['data-pay-next'] ?? '/me/creator',
-        payUrl: topForm.attributes['data-pay'],
-        payTitle: topForm.attributes['data-pay-title'] ?? 'ТОП анкеты',
-        payDone: topForm.attributes['data-pay-done'] ?? '',
-        amount: int.tryParse(topForm.attributes['data-pay-sum'] ?? '') ?? 0,
-        label: _t(topForm.querySelector('button')),
-        note: _t(topForm.parent?.querySelector('small')),
-        title: _t(topForm.parent?.querySelector('b')),
-        form: {
-          for (final i in topForm.querySelectorAll('input[type=hidden]'))
-            if ((i.attributes['name'] ?? '').isNotEmpty) i.attributes['name']!: i.attributes['value'] ?? '',
-        },
+    TopOffer? topOffer;
+    final topBox = d.querySelector('.todo-top');
+    final topForms = d.querySelectorAll('form[action="/me/creator/top"]');
+    final topActions = <ContactAction>[
+      for (final topForm in topForms)
+        ContactAction(
+          href: topForm.attributes['data-pay-next'] ?? '/me/creator',
+          payUrl: topForm.attributes['data-pay'],
+          payTitle: topForm.attributes['data-pay-title'] ?? 'ТОП анкеты',
+          payDone: topForm.attributes['data-pay-done'] ?? '',
+          amount: int.tryParse(topForm.attributes['data-pay-sum'] ?? '') ?? 0,
+          label: _t(topForm.querySelector('button')),
+          note: _t(topBox?.querySelector('small') ?? topForm.parent?.querySelector('small')),
+          title: _t(topBox?.querySelector('b') ?? topForm.parent?.querySelector('b')),
+          form: {
+            for (final i in topForm.querySelectorAll('input[type=hidden]'))
+              if ((i.attributes['name'] ?? '').isNotEmpty) i.attributes['name']!: i.attributes['value'] ?? '',
+          },
+        ),
+    ];
+    if (topBox != null || topActions.isNotEmpty) {
+      topOffer = TopOffer(
+        title: _t(topBox?.querySelector('b') ?? topForms.firstOrNull?.parent?.querySelector('b')),
+        notes: [
+          for (final s in topBox?.querySelectorAll('small') ?? const <Element>[])
+            if (_t(s).isNotEmpty) _t(s),
+        ],
+        actions: topActions,
       );
     }
 
     CabinetLink? payProfile;
+    int? contactsLeft;
     for (final todo in d.querySelectorAll('.todos .todo')) {
       final link = todo.querySelector('a[href="/me/creator/profile"]');
-      if (link == null) continue;
-      payProfile = CabinetLink(
-        _t(todo.querySelector('b')),
-        link.attributes['href'] ?? '/me/creator/profile',
-        hint: _t(todo.querySelector('small')),
-      );
-      break;
+      if (link != null && payProfile == null) {
+        payProfile = CabinetLink(
+          _t(todo.querySelector('b')),
+          link.attributes['href'] ?? '/me/creator/profile',
+          hint: _t(todo.querySelector('small')),
+          actionLabel: _t(link),
+        );
+      }
+      final bText = _t(todo.querySelector('b'));
+      final m = RegExp(r'Контактов на счёте:\s*(\d+)').firstMatch(bText);
+      if (m != null) contactsLeft = int.tryParse(m.group(1)!);
     }
 
     final headText = head?.querySelector('.dash-head-who p');
@@ -418,8 +458,10 @@ abstract final class Parse {
       kpis: kpis,
       tips: tips,
       replies: replies,
-      payTop: top,
+      payTop: topActions.firstOrNull,
+      topOffer: topOffer,
       payProfile: payProfile,
+      contactsLeft: contactsLeft,
       hasProfile: profileUrl != null || (role == 'creator' && d.querySelector('.empty a[href="/add"]') == null),
     );
   }

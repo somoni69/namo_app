@@ -204,16 +204,36 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _pay() async {
-    await PayFlow.start(
-      context,
-      ContactAction(
-        href: '/me/chats/${widget.id}',
-        payUrl: '/me/chats/${widget.id}/pay',
-        payTitle: 'Разговор с автором',
-        payDone: 'Теперь напишите автору.',
-      ),
-    );
-    await _poll();
+    try {
+      final r = await NamoApi.payStart('/me/chats/${widget.id}/pay');
+      if (!mounted) return;
+      final token = '${r['token'] ?? ''}';
+      if (token.isNotEmpty) {
+        await PayFlow.openToken(
+          context,
+          token,
+          title: 'Разговор с автором',
+          payDone: 'Теперь напишите автору.',
+        );
+        await _poll();
+        return;
+      }
+      final go = r['go'] as String?;
+      if (go != null && go.isNotEmpty) {
+        if (go.startsWith('/me/chats/${widget.id}')) {
+          await _poll();
+          return;
+        }
+        await Nav.open(context, go, title: go.startsWith('/me/brand/plan') ? 'Подписка' : null);
+        if (mounted) await _poll();
+        return;
+      }
+      if (r['why'] != null) {
+        toast(context, '${r['why']}');
+      }
+    } on SiteException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
   }
 
   Future<void> _dealAct(String act, {int? score, String text = ''}) async {
@@ -707,11 +727,14 @@ class _PayBanner extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Разговор ещё не оплачен', style: BrandText.display(size: 17, weight: 800)),
+            Text('Автор написал вам первым', style: BrandText.display(size: 17, weight: 800)),
             const SizedBox(height: 4),
-            Text('После оплаты автор получит ваше сообщение и сможет ответить.', style: BrandText.body(size: 14)),
+            Text(
+              'Ответить — 1 контакт. Если автор не ответит за 2 суток, контакт вернётся.',
+              style: BrandText.body(size: 14),
+            ),
             const SizedBox(height: 12),
-            Btn('Оплатить разговор', onPressed: onPay, height: 48),
+            Btn('Ответить — 1 контакт', onPressed: onPay, height: 48),
           ],
         ),
       ),

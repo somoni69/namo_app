@@ -30,6 +30,7 @@ class AuthorScreen extends StatefulWidget {
 
 class _AuthorScreenState extends State<AuthorScreen> {
   AuthorProfile? _p;
+  ProfileClosedException? _closed;
   String? _error;
 
   /// Номер фото — отдельно от состояния: листание не перестраивает всю анкету.
@@ -60,10 +61,15 @@ class _AuthorScreenState extends State<AuthorScreen> {
   }
 
   Future<void> _load({bool fresh = false}) async {
-    setState(() => _error = null);
+    setState(() {
+      _error = null;
+      _closed = null;
+    });
     try {
       final p = await NamoApi.profile(widget.id, fresh: fresh);
       if (mounted) setState(() => _p = p);
+    } on ProfileClosedException catch (e) {
+      if (mounted) setState(() => _closed = e);
     } on SiteException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
@@ -194,21 +200,26 @@ class _AuthorScreenState extends State<AuthorScreen> {
                               alignment: Alignment.topCenter,
                               children: [...previous, ?current],
                             ),
-                            child: p == null
-                                ? _Placeholder(
-                                    key: const ValueKey('wait'),
-                                    preview: widget.preview,
-                                    error: _error,
-                                    onRetry: () => _load(fresh: true),
-                                  )
-                                : _Body(key: const ValueKey('body'), p: p, onMedia: _openMedia),
+                            child: _closed != null
+                                ? _ClosedView(key: const ValueKey('closed'), closed: _closed!)
+                                : p == null
+                                    ? _Placeholder(
+                                        key: const ValueKey('wait'),
+                                        preview: widget.preview,
+                                        error: _error,
+                                        onRetry: () => _load(fresh: true),
+                                      )
+                                    : _Body(key: const ValueKey('body'), p: p, onMedia: _openMedia),
                           ),
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SliverToBoxAdapter(child: SizedBox(height: 110)),
+                // Конец анкеты не прячется под нижней панелью: с ценой контакта она выше.
+                SliverToBoxAdapter(
+                  child: SizedBox(height: 110 + ((p?.contact?.cost ?? '').isEmpty ? 0 : MediaQuery.textScalerOf(context).scale(64))),
+                ),
               ],
             ),
             ValueListenableBuilder<bool>(
@@ -290,6 +301,41 @@ class _AuthorScreenState extends State<AuthorScreen> {
   }
 }
 
+class _ClosedView extends StatelessWidget {
+  const _ClosedView({super.key, required this.closed});
+  final ProfileClosedException closed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 28),
+      child: Column(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: const BoxDecoration(color: Brand.sheet, shape: BoxShape.circle),
+            child: const Icon(Icons.visibility_off_outlined, color: Brand.ink2, size: 26),
+          ),
+          const SizedBox(height: 16),
+          Text(closed.title, textAlign: TextAlign.center, style: BrandText.display(size: 22, weight: 800)),
+          if (closed.text.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(closed.text, textAlign: TextAlign.center, style: BrandText.body(size: 15, color: Brand.ink2)),
+          ],
+          const SizedBox(height: 20),
+          Btn(
+            closed.actionLabel,
+            expand: false,
+            height: 48,
+            onPressed: () => Nav.open(context, closed.actionHref),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _Placeholder extends StatelessWidget {
   const _Placeholder({super.key, required this.preview, required this.error, required this.onRetry});
   final AuthorCard? preview;
@@ -338,6 +384,8 @@ class _Body extends StatelessWidget {
     // Сайт прячет статистику и цены от гостей: «Цены и статистика видны после входа».
     final note = p.contact?.note ?? '';
     final locked = note.contains('после входа') && !Session.instance.loggedIn;
+    // Длинные подписи и значения («Охват за 30 дней», «Женщины 88%») в четверть экрана не помещаются — по две в ряд.
+    final wide = cells.any((c) => c.value.length > 7 || c.label.length > 9) || MediaQuery.textScalerOf(context).scale(10) > 12;
     final photos = [
       for (var i = 0; i < p.media.length; i++)
         if (!p.media[i].isVideo) i,
@@ -377,18 +425,18 @@ class _Body extends StatelessWidget {
               children: [
                 for (final c in cells)
                   FractionallySizedBox(
-                    widthFactor: cells.length >= 4 ? .25 : (cells.length == 3 ? 1 / 3 : .5),
+                    widthFactor: wide || cells.length < 3 ? .5 : (cells.length == 4 ? .25 : 1 / 3),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           c.label,
-                          maxLines: 1,
+                          maxLines: wide ? 2 : 1,
                           overflow: TextOverflow.ellipsis,
                           style: BrandText.body(size: 14, color: Brand.ink3),
                         ),
                         const SizedBox(height: 2),
-                        Text(c.value, maxLines: 2, style: BrandText.display(size: 20, weight: 800)),
+                        Text(c.value, style: BrandText.display(size: 20, weight: 800)),
                       ],
                     ),
                   ),
@@ -636,6 +684,7 @@ class _FreeWeekState extends State<_FreeWeek> {
     if (d == null || d.off) return const SizedBox.shrink();
     final canBook = widget.p.contact != null;
     final week = [for (var i = 0; i < 7; i++) d.from.add(Duration(days: i))];
+    final full = week.every((x) => d.busy.contains(Days.iso(x)));
     return AnimatedSize(
       duration: const Duration(milliseconds: 220),
       child: Column(
@@ -660,7 +709,9 @@ class _FreeWeekState extends State<_FreeWeek> {
           ),
           const SizedBox(height: 10),
           Text(
-            canBook
+            full
+                ? (canBook ? 'В ближайшие 7 дней автор занят. Выберите другой день в «Все даты».' : 'В ближайшие 7 дней автор занят.')
+                : canBook
                 ? 'Нажмите на свободный день, чтобы предложить съёмку: дата будет в начале сообщения.'
                 : 'Зачёркнутые дни автор занят.',
             style: BrandText.body(size: 14, color: Brand.ink3),
@@ -714,6 +765,10 @@ class _ContactBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = p.contact!;
+    // «1 контакт: подписка от 90 сомони в месяц или 15 сомони за контакт» — цена и пояснение.
+    final colon = c.cost.indexOf(':');
+    final price = colon < 0 ? c.cost : c.cost.substring(0, colon);
+    final how = colon < 0 ? '' : c.cost.substring(colon + 1).trim();
     return Container(
       decoration: const BoxDecoration(
         color: Brand.studio,
@@ -722,17 +777,23 @@ class _ContactBar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(Ui.pad, 12, Ui.pad, 12),
       child: SafeArea(
         top: false,
-        child: Row(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (c.amount == 0 && how.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(how[0].toUpperCase() + how.substring(1), style: BrandText.body(size: 13, color: Brand.ink3)),
+            ),
+          Row(
           children: [
-            if (c.amount > 0) ...[
+            if (c.amount > 0 || price.isNotEmpty) ...[
               Expanded(
                 flex: 4,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('${c.amount} сомони', style: BrandText.display(size: 20, weight: 800)),
-                    Text('за разговор', style: BrandText.body(size: 14, color: Brand.ink3)),
+                    Text(c.amount > 0 ? '${c.amount} сомони' : price, style: BrandText.display(size: 20, weight: 800)),
+                    Text(c.amount > 0 ? 'за разговор' : 'новый разговор', style: BrandText.body(size: 14, color: Brand.ink3)),
                   ],
                 ),
               ),
@@ -740,7 +801,8 @@ class _ContactBar extends StatelessWidget {
             ],
             Expanded(flex: 5, child: Btn('Связаться', onPressed: () => PayFlow.start(context, c))),
           ],
-        ),
+          ),
+        ]),
       ),
     );
   }

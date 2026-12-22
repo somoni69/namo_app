@@ -362,6 +362,8 @@ class MyProfileState {
     this.notice = '',
     this.pay,
     this.drop,
+    this.termActions = const [],
+    this.listingText = '',
   });
 
   final String status;
@@ -378,8 +380,14 @@ class MyProfileState {
   /// Сообщение сверху страницы (`p.msg[data-toast]`, например «Удаляем анкету: оплачивать её не нужно.»).
   final String notice;
 
-  /// Оплата размещения новой анкеты после одобрения модератором.
+  /// Оплата размещения новой анкеты по готовому токену (прежняя схема).
   final ContactAction? pay;
+
+  /// Кнопки выбора срока анкеты или продления (`form[action="/me/creator/profile/term"]`, 1/3/12 месяцев).
+  final List<ContactAction> termActions;
+
+  /// Текст о сроке публикации («В каталоге до … Продлите заранее…»).
+  final String listingText;
 
   /// Удаление неоплаченной анкеты без оплаты.
   final ProfileDropAction? drop;
@@ -433,6 +441,29 @@ class MyProfileState {
         confirmOk: dropForm.attributes['data-confirm-ok'] ?? 'Да, удалить',
       );
     }
+    final termActions = <ContactAction>[
+      for (final f in panel?.querySelectorAll('form[action="/me/creator/profile/term"]') ?? const <Element>[])
+        ContactAction(
+          href: f.attributes['data-pay-next'] ?? '/me/creator/profile',
+          payUrl: f.attributes['data-pay'] ?? f.attributes['action'],
+          payTitle: f.attributes['data-pay-title'] ?? 'Размещение анкеты',
+          payDone: f.attributes['data-pay-done'] ?? '',
+          amount: int.tryParse(f.attributes['data-pay-sum'] ?? '') ?? 0,
+          label: t(f.querySelector('button')),
+          form: {
+            for (final i in f.querySelectorAll('input[type=hidden]'))
+              if ((i.attributes['name'] ?? '').isNotEmpty) i.attributes['name']!: i.attributes['value'] ?? '',
+          },
+        ),
+    ];
+    final listingText = panel
+            ?.querySelectorAll('p')
+            .map(t)
+            .firstWhere(
+              (s) => s.startsWith('В каталоге до') || s.startsWith('Срок анкеты закончился'),
+              orElse: () => '',
+            ) ??
+        '';
     final notice = t(d.querySelector('.dash-main > p.msg') ?? d.querySelector('p.msg[data-toast]'));
     final text = panel?.querySelectorAll('p').where((p) => p.querySelector('.st') == null && !p.classes.contains('meta') && p.querySelector('a.btn') == null).map(t).join('\n') ?? '';
     return MyProfileState(
@@ -445,6 +476,8 @@ class MyProfileState {
       notice: notice,
       pay: pay,
       drop: drop,
+      termActions: termActions,
+      listingText: listingText,
     );
   }
 }

@@ -334,6 +334,25 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
           _head('Фото', top: 8),
           _photos(form),
           ..._sections(form),
+          if (st.termActions.isNotEmpty) ...[
+            const SizedBox(height: 18),
+            const Divider(height: 1, color: Brand.line),
+            _head('Срок в каталоге', top: 18),
+            if (st.listingText.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(st.listingText, style: BrandText.body(size: 14.5, color: Brand.ink2)),
+              ),
+            for (var i = 0; i < st.termActions.length; i++) ...[
+              if (i > 0) const SizedBox(height: 8),
+              Btn(
+                st.termActions[i].label,
+                kind: BtnKind.outline,
+                height: 48,
+                onPressed: () => _startTerm(st.termActions[i]),
+              ),
+            ],
+          ],
           if (_visible != null) ...[
             const SizedBox(height: 18),
             const Divider(height: 1, color: Brand.line),
@@ -366,6 +385,11 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _startTerm(ContactAction action) async {
+    await PayFlow.start(context, action, navigateOnDone: false);
+    if (mounted) await _load();
   }
 
   Future<void> _pay(ContactAction pay) async {
@@ -418,6 +442,7 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
     final edit = st.editUrl;
     final pay = st.pay;
     final drop = st.drop;
+    final terms = st.termActions;
     final hasPayToken = pay != null && (pay.payToken ?? '').isNotEmpty;
     return RefreshIndicator(
       color: Brand.red,
@@ -435,8 +460,17 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
             Text('По ней бренды найдут вас в каталоге.', style: BrandText.body(size: 16)),
           ],
           const SizedBox(height: 20),
-          if (st.code == 'unpaid') ...[
-            if (hasPayToken)
+          if (st.code == 'unpaid' || st.code == 'expired') ...[
+            if (terms.isNotEmpty)
+              for (var i = 0; i < terms.length; i++) ...[
+                if (i > 0) const SizedBox(height: 10),
+                Btn(
+                  terms[i].label,
+                  kind: i == 0 ? BtnKind.red : BtnKind.outline,
+                  onPressed: () => _startTerm(terms[i]),
+                ),
+              ]
+            else if (st.code == 'unpaid' && hasPayToken)
               Btn(
                 pay.label.isNotEmpty
                     ? pay.label
@@ -1114,7 +1148,7 @@ class _StatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bad = state.code == 'fix' || state.code == 'rejected' || state.code == 'unpaid';
+    final bad = state.code == 'fix' || state.code == 'rejected' || state.code == 'unpaid' || state.code == 'expired';
     return _Notice(
       [state.status, state.text].where((s) => s.isNotEmpty).join('\n'),
       color: bad ? Brand.red : Brand.ink2,

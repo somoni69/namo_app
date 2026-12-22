@@ -5,6 +5,7 @@ import '../api/models.dart';
 import '../api/parsers.dart';
 import '../api/site_http.dart';
 import '../config.dart';
+import '../page/site_page.dart';
 import '../pay/pay_flow.dart';
 import '../api/namo_api.dart';
 import '../ui/day_calendar.dart';
@@ -76,6 +77,12 @@ class _FirstMessageScreenState extends State<FirstMessageScreen> {
         return;
       }
       if (_toChat(res.url)) return;
+      if (res.url.path == '/me/brand/plan') {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => SitePageScreen(url: res.url, title: 'Подписка')),
+        );
+        return;
+      }
       final d = Parse.doc(res.body);
       // Сайт помнит дату из оплаты — подставляем её в поле.
       final v = d.querySelector('input[name=day]')?.attributes['value'] ?? '';

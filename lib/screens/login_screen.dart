@@ -304,6 +304,8 @@ class _TelegramLoginState extends State<_TelegramLogin> with WidgetsBindingObser
   String? _error;
   String _status = 'Ждём код в боте. После этого вы войдёте сами.';
   Timer? _timer;
+  Timer? _copiedTimer;
+  bool _copied = false;
 
   @override
   void initState() {
@@ -316,6 +318,7 @@ class _TelegramLoginState extends State<_TelegramLogin> with WidgetsBindingObser
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _copiedTimer?.cancel();
     super.dispose();
   }
 
@@ -325,9 +328,11 @@ class _TelegramLoginState extends State<_TelegramLogin> with WidgetsBindingObser
   }
 
   Future<void> _start() async {
+    _copiedTimer?.cancel();
     setState(() {
       _error = null;
       _t = null;
+      _copied = false;
     });
     try {
       final t = await NamoApi.telegramLogin();
@@ -352,6 +357,18 @@ class _TelegramLoginState extends State<_TelegramLogin> with WidgetsBindingObser
       _timer?.cancel();
       setState(() => _status = 'Код устарел. Получите новый.');
     }
+  }
+
+  Future<void> _copyCode(String code) async {
+    await Clipboard.setData(ClipboardData(text: code));
+    HapticFeedback.selectionClick();
+    if (!mounted) return;
+    _copiedTimer?.cancel();
+    setState(() => _copied = true);
+    toast(context, 'Код скопирован');
+    _copiedTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copied = false);
+    });
   }
 
   @override
@@ -384,7 +401,24 @@ class _TelegramLoginState extends State<_TelegramLogin> with WidgetsBindingObser
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('Ваш код', style: BrandText.body(size: 15)),
-                      Text(t.code, style: BrandText.display(size: 52, weight: 900).copyWith(letterSpacing: 4)),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                t.code,
+                                maxLines: 1,
+                                style: BrandText.display(size: 52, weight: 900).copyWith(letterSpacing: 4),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          _CopyCodeButton(copied: _copied, onTap: () => _copyCode(t.code)),
+                        ],
+                      ),
                       const SizedBox(height: 16),
                       Btn('Открыть Telegram', icon: Icons.send_rounded, onPressed: () => Nav.open(context, t.link)),
                       const SizedBox(height: 14),
@@ -414,6 +448,51 @@ class _TelegramLoginState extends State<_TelegramLogin> with WidgetsBindingObser
                 ),
               ],
             ),
+    );
+  }
+}
+
+class _CopyCodeButton extends StatelessWidget {
+  const _CopyCodeButton({required this.copied, required this.onTap});
+  final bool copied;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: copied ? 'Код скопирован' : 'Скопировать код',
+      child: Tooltip(
+        message: 'Скопировать код',
+        child: Pressable(
+          scale: .92,
+          child: Material(
+            color: copied ? Ui.greenSoft : Brand.studio,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: copied ? Ui.green.withValues(alpha: 0.35) : Brand.line),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: onTap,
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+                  child: Icon(
+                    copied ? Icons.check_rounded : Icons.copy_rounded,
+                    key: ValueKey(copied),
+                    size: 22,
+                    color: copied ? Ui.green : Brand.ink,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

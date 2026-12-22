@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:namo_app/api/parsers.dart';
 import 'package:namo_app/page/site_page.dart';
 import 'package:namo_app/ui/kit.dart';
+import 'package:namo_app/ui/request_card.dart';
 
 // Форма — как «Настройки» на сайте (dash_settings.html, данные выдуманы).
 const _html = '''
@@ -161,5 +162,167 @@ void main() {
     expect(sent, hasLength(1));
     expect(sent.single.action, '/me/creator/profile/drop');
     expect(sent.single.fields.map((e) => '${e.key}=${e.value}'), ['id=42']);
+  });
+
+  testWidgets('карточки тарифов: цена, контакты, активный тариф и отправка', (tester) async {
+    const planHtml = '''
+<section class="dash-main">
+<div class="plans">
+  <article class="plan">
+    <h3>Старт</h3>
+    <p class="plan-n"><b>8</b> контактов</p>
+    <p class="plan-price">90 сомони</p>
+    <form method="post" action="/me/brand/plan/pay">
+      <input type="hidden" name="item" value="p1">
+      <button class="btn" type="submit">Выбрать</button>
+    </form>
+  </article>
+  <article class="plan is-mine">
+    <h3>Про</h3>
+    <p class="plan-n"><b>20</b> контактов</p>
+    <p class="plan-price">200 сомони</p>
+    <p class="muted small">Статистика Instagram — скоро</p>
+    <form method="post" action="/me/brand/plan/pay">
+      <input type="hidden" name="item" value="p4">
+      <button class="btn btn-red" type="submit">Продлить</button>
+    </form>
+  </article>
+</div>
+</section>''';
+    final root = Parse.doc(planHtml).querySelector('.dash-main')!;
+    final sent = <SiteFormSubmit>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SiteHtmlView(
+          root: root,
+          base: Uri.parse('https://namo.tj/me/brand/plan'),
+          cookie: '',
+          onLink: (_) async {},
+          onSubmit: (s) async => sent.add(s),
+        ),
+      ),
+    ));
+
+    expect(find.text('Старт'), findsOneWidget);
+    expect(find.text('8 контактов'), findsOneWidget);
+    expect(find.text('90'), findsOneWidget);
+    expect(find.text('сомони / 30 дн.'), findsNWidgets(2));
+    expect(find.text('11,3 сом. за контакт'), findsOneWidget);
+    expect(find.text('10 сом. за контакт'), findsOneWidget);
+    expect(find.text('Ваш тариф'), findsOneWidget);
+    expect(find.text('Статистика Instagram — скоро'), findsOneWidget);
+
+    final btns = tester.widgetList<Btn>(find.byType(Btn)).toList();
+    expect(btns, hasLength(2));
+    expect(btns[0].kind, BtnKind.dark);
+    expect(btns[0].expand, isTrue);
+    expect(btns[1].kind, BtnKind.red);
+    expect(btns[1].expand, isTrue);
+
+    await tester.tap(find.text('Продлить'));
+    await tester.pumpAndSettle();
+    expect(sent, hasLength(1));
+    expect(sent.single.action, '/me/brand/plan/pay');
+    expect(sent.single.fields.map((e) => '${e.key}=${e.value}'), ['item=p4']);
+  });
+
+  testWidgets('вкладки: единственная активная вкладка скрывается, две — показываются', (tester) async {
+    const oneTab = '''
+<section class="dash-main">
+  <nav class="tabs" aria-label="Списки избранного">
+    <a href="/me/brand/favorites?list=1" aria-current="page">Избранное <small>2</small></a>
+  </nav>
+</section>''';
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SiteHtmlView(
+          root: Parse.doc(oneTab).querySelector('.dash-main')!,
+          base: Uri.parse('https://namo.tj/me/brand/favorites'),
+          cookie: '',
+          onLink: (_) async {},
+          onSubmit: (_) async {},
+        ),
+      ),
+    ));
+    expect(find.text('Избранное 2'), findsNothing);
+
+    const twoTabs = '''
+<section class="dash-main">
+  <nav class="tabs" aria-label="Списки избранного">
+    <a href="/me/brand/favorites?list=1" aria-current="page">Избранное <small>2</small></a>
+    <a href="/me/brand/favorites?list=2">Модели <small>1</small></a>
+  </nav>
+</section>''';
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SiteHtmlView(
+          root: Parse.doc(twoTabs).querySelector('.dash-main')!,
+          base: Uri.parse('https://namo.tj/me/brand/favorites'),
+          cookie: '',
+          onLink: (_) async {},
+          onSubmit: (_) async {},
+        ),
+      ),
+    ));
+    expect(find.text('Избранное 2'), findsOneWidget);
+    expect(find.text('Модели 1'), findsOneWidget);
+  });
+
+  testWidgets('шаг формы: заголовок и пояснение отдельно; значения заявки подписаны', (tester) async {
+    final root = Parse.doc('<main><form><fieldset><legend><h2>Последний шаг</h2><p>Портфолио по желанию.</p></legend>'
+        '</fieldset></form></main>').querySelector('main')!;
+    final r = Parse.requests(Parse.doc('<article class="call"><h2><a href="/b/7">Бренд</a></h2><p class="call-who">Модели</p>'
+        '<p class="call-task">Съёмка</p><div class="call-foot"><dl><div><dt>Город</dt><dd>Душанбе</dd></div>'
+        '<div><dt>Бюджет</dt><dd>500</dd></div><div><dt>Условия</dt><dd>Оплата</dd></div></dl></div></article>')).single;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Column(children: [
+          RequestCard(r: r, onReply: () {}),
+          Expanded(
+            child: SiteHtmlView(
+              root: root, base: Uri.parse('https://namo.tj/add/model'), cookie: '', onLink: (_) async {}, onSubmit: (_) async {}),
+          ),
+        ]),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Последний шаг'), findsOneWidget);
+    expect(find.text('Портфолио по желанию.', findRichText: true), findsOneWidget);
+    expect(find.text('Бюджет: 500', findRichText: true), findsOneWidget);
+    expect(find.text('Условия: Оплата', findRichText: true), findsOneWidget);
+    expect(find.text('Бренд · кого ищут: модели'), findsOneWidget);
+  });
+
+  testWidgets('поиск на странице: одно поле без отдельной кнопки, «Найти» и «Очистить» внутри', (tester) async {
+    final root = Parse.doc('<main><form class="search-row" method="get" action="/companies" role="search">'
+        '<label class="cat-find"><span class="sr">Поиск</span><input type="search" name="q" value="" '
+        'placeholder="Название, товар или город" maxlength="80"></label>'
+        '<button class="btn" type="submit">Найти</button></form></main>').querySelector('main')!;
+    final sent = <SiteFormSubmit>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SiteHtmlView(
+          root: root,
+          base: Uri.parse('https://namo.tj/companies'),
+          cookie: '',
+          onLink: (_) async {},
+          onSubmit: (s) async => sent.add(s),
+        ),
+      ),
+    ));
+    expect(find.text('Найти'), findsNothing);
+    expect(find.byIcon(Icons.search_rounded), findsOneWidget);
+    expect(find.byTooltip('Найти'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'WeBrand');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Найти'));
+    await tester.pumpAndSettle();
+    expect(sent.single.method, 'GET');
+    expect(sent.single.fields.map((e) => '${e.key}=${e.value}'), ['q=WeBrand']);
+
+    await tester.tap(find.byTooltip('Очистить'));
+    await tester.pumpAndSettle();
+    expect(sent.last.fields.map((e) => '${e.key}=${e.value}'), ['q=']);
   });
 }

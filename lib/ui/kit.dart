@@ -228,11 +228,9 @@ class Btn extends StatelessWidget {
               children: [
                 if (icon != null) ...[Icon(icon, size: 20, color: fg), const SizedBox(width: 8)],
                 Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: BrandText.display(size: 16, weight: 700, color: fg),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(label, maxLines: 1, style: BrandText.display(size: 16, weight: 700, color: fg)),
                   ),
                 ),
               ],
