@@ -364,6 +364,17 @@ void main() {
     expect(p.contact!.cost, '1 контакт: подписка от 90 сомони в месяц или 15 сомони за контакт');
   });
 
+  test('анкета: пояснений под кнопкой нет — цена контакта из нижней полосы', () {
+    AuthorProfile page(String bar) => Parse.profile('5', Parse.doc(
+      '<aside class="slip contact"><a class="btn btn-red" href="/chat/new/5" data-pay="/chat/new/5/pay">Связаться с автором</a>'
+      '<p class="slip-note">Цены и статистика видны после входа.</p></aside>'
+      '<div class="stick" data-sticky-cta><p><b>Анна Б.</b>$bar</p><a class="btn btn-red" href="/chat/new/5">Связаться</a></div>',
+    ));
+    expect(page('Разговор — 1 контакт').contact!.cost, '1 контакт');
+    expect(page('Разговор — 1 контакт').contact!.note, contains('после входа'));
+    expect(page('Написать — бесплатно').contact!.cost, '');
+  });
+
   test('дата объявления — со страницы бренда, у нужного объявления', () {
     final d = Parse.doc(
       '<article class="call"><p class="call-what">01.12.2026</p><a class="btn" href="/b/7/reply">Откликнуться</a></article>'

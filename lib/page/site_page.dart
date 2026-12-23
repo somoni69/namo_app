@@ -135,12 +135,23 @@ class _SitePageScreenState extends State<SitePageScreen> {
     var title = h1.isNotEmpty ? h1 : (d.querySelector('title')?.text ?? '').replaceAll(RegExp(r'\s*—\s*NAMO.*$'), '').trim();
     if (title.isEmpty) title = widget.title ?? '';
     setState(() {
-      _url = to;
+      _url = _withoutNotices(to);
       _root = root;
       _title = title;
       _gen++;
     });
     _planLive();
+  }
+
+  /// Как forms.js на сайте: «Объявление отозвано» и «Принято» показываем один раз, после обновления страницы их нет.
+  static Uri _withoutNotices(Uri u) {
+    const once = {'saved', 'queued', 'withdrawn', 'refused'};
+    if (!u.queryParameters.keys.any(once.contains)) return u;
+    final q = {
+      for (final e in u.queryParametersAll.entries)
+        if (!once.contains(e.key)) e.key: e.value,
+    };
+    return Uri(scheme: u.scheme, host: u.host, port: u.hasPort ? u.port : null, path: u.path, queryParameters: q.isEmpty ? null : q);
   }
 
   Future<void> _submit(SiteFormSubmit s) async {
@@ -1260,10 +1271,13 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
     final f = form.element;
     final confirm = button?.attributes['data-confirm'] ?? f.attributes['data-confirm'];
     if (confirm != null && confirm.isNotEmpty) {
+      // «Точно отозвать объявление «…»? Модератор его больше не увидит…»: вопрос — заголовком, пояснение — текстом.
+      final parts = RegExp(r'^([^«»?]*(?:«.*?»)?[^«»?]*\?)\s+(\S.*)$', dotAll: true).firstMatch(confirm.trim());
       final ok = await confirmDialog(
         context,
         icon: Icons.help_outline_rounded,
-        title: confirm,
+        title: parts?.group(1) ?? confirm,
+        text: parts?.group(2) ?? '',
         ok: f.attributes['data-confirm-ok'] ?? button?.attributes['data-confirm-ok'] ?? 'Да',
       );
       if (!ok || !mounted) return;

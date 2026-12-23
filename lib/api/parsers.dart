@@ -134,6 +134,8 @@ abstract final class Parse {
           .map(_t)
           .toList();
       final note = notes.isEmpty ? '' : notes.first;
+      // С 23.12.2026 цена разговора на сайте только в нижней полосе: «Разговор — 1 контакт».
+      final bar = _t(d.querySelector('[data-sticky-cta] p'));
       contact = ContactAction(
         href: c.attributes['data-go'] ?? c.attributes['href'] ?? '/chat/new/$id',
         payUrl: c.attributes['data-pay'],
@@ -142,7 +144,9 @@ abstract final class Parse {
         amount: int.tryParse(c.attributes['data-pay-sum'] ?? '') ?? 0,
         label: _t(c),
         note: note,
-        cost: RegExp(r'Новый разговор с автором — ([^.]+)\.').firstMatch(note)?.group(1)?.trim() ?? '',
+        cost: RegExp(r'Новый разговор с автором — ([^.]+)\.').firstMatch(note)?.group(1)?.trim() ??
+            RegExp(r'Разговор — (\d+ контакт[а-я]*)$').firstMatch(bar)?.group(1) ??
+            '',
       );
     }
 

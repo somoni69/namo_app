@@ -126,6 +126,36 @@ void main() {
     expect(sent[1].fields.map((e) => '${e.key}=${e.value}'), ['gender=m']);
   });
 
+  testWidgets('объявление на проверке: «Отозвать» спрашивает и шлёт withdraw=1', (tester) async {
+    const adsHtml = '''
+<section class="dash-main"><div class="items"><article class="item" id="ad-42">
+  <div class="item-body"><h2>Модель, девушка</h2><p><span class="st st-pending">На проверке</span></p></div>
+  <div class="item-acts">
+    <form method="post" action="/me/campaign/close" data-confirm="Точно отозвать объявление «Модель, девушка»? Модератор его больше не увидит, в канал оно не выйдет." data-confirm-ok="Да, отозвать"><input type="hidden" name="id" value="42"><input type="hidden" name="withdraw" value="1"><button class="btn btn-sm" type="submit">Отозвать</button></form>
+  </div></article></div></section>''';
+    final sent = <SiteFormSubmit>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SiteHtmlView(
+          root: Parse.doc(adsHtml).querySelector('.dash-main')!,
+          base: Uri.parse('https://namo.tj/me/brand/requests'),
+          cookie: '',
+          onLink: (_) async {},
+          onSubmit: (s) async => sent.add(s),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Отозвать'));
+    await tester.pumpAndSettle();
+    expect(find.text('Точно отозвать объявление «Модель, девушка»?'), findsOneWidget);
+    expect(find.text('Модератор его больше не увидит, в канал оно не выйдет.'), findsOneWidget);
+    expect(sent, isEmpty);
+    await tester.tap(find.text('Да, отозвать'));
+    await tester.pumpAndSettle();
+    expect(sent.single.action, '/me/campaign/close');
+    expect(sent.single.fields.map((e) => '${e.key}=${e.value}'), ['id=42', 'withdraw=1']);
+  });
+
   testWidgets('анкета ждёт оплаты: кнопка удаления запрашивает подтверждение и шлёт id', (tester) async {
     const unpaidHtml = '''
 <section class="dash-main">
