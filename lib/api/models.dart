@@ -302,7 +302,7 @@ class ModelParams {
   }
 }
 
-/// Заявка бренда (/requests).
+/// Объявление бренда (/requests).
 class BrandRequest {
   BrandRequest({
     required this.id,
@@ -333,13 +333,13 @@ class BrandRequest {
   /// «1 отзыв».
   final String meta;
 
-  /// Срочная заявка бренда (`<span class="badge badge-red">Срочно</span>`).
+  /// Срочное объявление бренда (`<span class="badge badge-red">Срочно</span>`).
   final bool isUrgent;
 
   String get detailsUrl => '/b/$id';
 }
 
-/// Отклик автора на заявку (кабинет автора, «Мои отклики»).
+/// Отклик автора на объявление (кабинет автора, «Мои отклики»).
 class MyReply {
   MyReply({
     required this.title,
@@ -519,6 +519,8 @@ class Me {
     this.payProfile,
     this.contactsLeft,
     required this.hasProfile,
+    this.tipsNote = '',
+    this.createHint = '',
   });
 
   /// creator | brand | none (роль ещё не выбрана)
@@ -546,6 +548,12 @@ class Me {
   /// Сколько контактов осталось у бренда (если отображается на `/me/brand`).
   final int? contactsLeft;
   final bool hasProfile;
+
+  /// Почему анкету сейчас нельзя изменить («Анкета на проверке…») — вместо советов, что добавить.
+  final String tipsNote;
+
+  /// Текст под «Создайте анкету»: сайт сам ставит туда цену размещения.
+  final String createHint;
 
   bool get isBrand => role == 'brand';
   bool get isCreator => role == 'creator';

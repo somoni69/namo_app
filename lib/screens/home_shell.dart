@@ -229,7 +229,7 @@ class _BottomBar extends StatelessWidget {
   static const _items = [
     (Icons.amp_stories_outlined, Icons.amp_stories_rounded, 'Лента'), // листаемые анкеты авторов
     (Icons.person_search_outlined, Icons.person_search_rounded, 'Поиск'), // поиск авторов в каталоге
-    (Icons.fact_check_outlined, Icons.fact_check_rounded, 'Заявки'), // список заданий от брендов
+    (Icons.fact_check_outlined, Icons.fact_check_rounded, 'Объявления'), // список заданий от брендов
     (Icons.forum_outlined, Icons.forum_rounded, 'Чат'), // переписка бренда и автора
     (Icons.account_circle_outlined, Icons.account_circle_rounded, 'Профиль'),
   ];
@@ -252,17 +252,22 @@ class _BottomBar extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 for (var i = 0; i < _items.length; i++)
-                  _Tab(
-                    icon: i == index ? _items[i].$2 : _items[i].$1,
-                    label: _items[i].$3,
-                    selected: i == index,
-                    dark: dark,
-                    // Цифры раздельно без двойного счёта (как в шапке сайта):
-                    // на «Чате» — только сообщения, на «Профиле» — только уведомления.
-                    badge: i == 3 ? unread : (i == 4 ? unreadNotes : 0),
-                    badgeNoun: i == 3 ? 'новых сообщений' : 'новых уведомлений',
-                    bg: bg,
-                    onTap: () => onTap(i),
+                  // Выбранной вкладке — всё свободное место: длинная подпись («Объявления») на узком
+                  // экране или с крупным шрифтом уменьшится, а не вылезет за край.
+                  Flexible(
+                    flex: i == index ? 1 : 0,
+                    child: _Tab(
+                      icon: i == index ? _items[i].$2 : _items[i].$1,
+                      label: _items[i].$3,
+                      selected: i == index,
+                      dark: dark,
+                      // Цифры раздельно без двойного счёта (как в шапке сайта):
+                      // на «Чате» — только сообщения, на «Профиле» — только уведомления.
+                      badge: i == 3 ? unread : (i == 4 ? unreadNotes : 0),
+                      badgeNoun: i == 3 ? 'новых сообщений' : 'новых уведомлений',
+                      bg: bg,
+                      onTap: () => onTap(i),
+                    ),
                   ),
               ],
             ),
@@ -313,7 +318,7 @@ class _Tab extends StatelessWidget {
           duration: _time,
           curve: Curves.easeOutCubic,
           height: 44,
-          padding: EdgeInsets.symmetric(horizontal: selected ? 16 : 14),
+          padding: EdgeInsets.symmetric(horizontal: MediaQuery.sizeOf(context).width < 380 ? (selected ? 12 : 9) : (selected ? 16 : 14)),
           decoration: BoxDecoration(
             color: selected ? pill : pill.withValues(alpha: 0),
             borderRadius: BorderRadius.circular(22),
@@ -352,7 +357,7 @@ class _Tab extends StatelessWidget {
                 ],
               ),
               // Подпись выезжает вместе с плашкой и проявляется.
-              ClipRect(
+              Flexible(child: ClipRect(
                 child: AnimatedSize(
                   duration: _time,
                   curve: Curves.easeOutCubic,
@@ -363,17 +368,20 @@ class _Tab extends StatelessWidget {
                     child: selected
                         ? Padding(
                             padding: const EdgeInsets.only(left: 8),
-                            child: Text(
-                              label,
-                              maxLines: 1,
-                              softWrap: false,
-                              style: BrandText.body(size: 14, weight: 700, color: on).copyWith(height: 1.1),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: BrandText.body(size: 14, weight: 700, color: on).copyWith(height: 1.1),
+                              ),
                             ),
                           )
                         : const SizedBox.shrink(),
                   ),
                 ),
-              ),
+              )),
             ],
           ),
         ),

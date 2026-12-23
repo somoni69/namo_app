@@ -166,7 +166,7 @@ abstract final class Parse {
     );
   }
 
-  // ─────────────────────────── заявки брендов ───────────────────────────
+  // ─────────────────────────── объявления брендов ───────────────────────────
 
   static List<BrandRequest> requests(Document d) {
     final out = <BrandRequest>[];
@@ -205,7 +205,7 @@ abstract final class Parse {
     return out;
   }
 
-  /// Дата заявки на странице бренда `/b/<id>`: в общем списке сайт её не показывает.
+  /// Дата объявления на странице бренда `/b/<id>`: в общем списке сайт её не показывает.
   static String requestDate(Document d, String id) {
     for (final a in d.querySelectorAll('article.call')) {
       if (a.querySelector('a[href="/b/$id/reply"]') == null) continue;
@@ -362,6 +362,7 @@ abstract final class Parse {
 
     final tips = <CabinetLink>[];
     final replies = <MyReply>[];
+    var tipsNote = '';
     for (final block in d.querySelectorAll('section.block')) {
       final title = _t(block.querySelector('h2'));
       if (title.startsWith('Что добавить')) {
@@ -372,6 +373,8 @@ abstract final class Parse {
           small?.remove();
           tips.add(CabinetLink(_t(span), a.attributes['href'] ?? '/me/creator/profile', hint: why));
         }
+        final note = _t(block.querySelector('p.muted'));
+        if (tips.isEmpty && !note.startsWith('Анкета заполнена')) tipsNote = note;
       } else if (title.startsWith('Мои отклики')) {
         for (final a in block.querySelectorAll('a.list-link')) {
           final span = a.querySelector('span');
@@ -463,6 +466,8 @@ abstract final class Parse {
       payProfile: payProfile,
       contactsLeft: contactsLeft,
       hasProfile: profileUrl != null || (role == 'creator' && d.querySelector('.empty a[href="/add"]') == null),
+      tipsNote: tipsNote,
+      createHint: d.querySelector('.empty a[href="/add"]') == null ? '' : _t(d.querySelector('.empty > p')),
     );
   }
 

@@ -503,7 +503,7 @@ class SectionTitle extends StatelessWidget {
   }
 }
 
-/// Большой заголовок вкладки: «Поиск», «Заявки», «Профиль».
+/// Большой заголовок вкладки: «Поиск», «Объявления», «Профиль».
 class PageTitle extends StatelessWidget {
   const PageTitle(this.text, {super.key, this.action});
   final String text;

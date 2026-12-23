@@ -22,7 +22,10 @@ import '../ui/dialogs.dart';
 /// проверки. После «Сохранить» новая версия уходит модератору, а в каталоге
 /// до одобрения остаётся прежняя — как на сайте.
 class MyProfileScreen extends StatefulWidget {
-  const MyProfileScreen({super.key});
+  const MyProfileScreen({super.key, this.query = const {}});
+
+  /// Параметры адреса, с которым сюда пришли: `wish=1` — после «Откликнуться», `edit=<id>` — по ссылке на правку.
+  final Map<String, String> query;
 
   @override
   State<MyProfileScreen> createState() => _MyProfileScreenState();
@@ -52,6 +55,9 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
   bool _dropping = false;
   final _scroll = ScrollController();
 
+  /// Сообщение сайта для этого захода; при обновлении экрана уже не нужно.
+  late bool _wish = widget.query['wish'] == '1';
+
   @override
   void initState() {
     super.initState();
@@ -67,14 +73,19 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
   Future<void> _load() async {
     setState(() => _error = null);
     try {
-      final st = await NamoApi.myProfile();
+      var st = await NamoApi.myProfile(query: {if (_wish) 'wish': '1'});
+      _wish = false;
       SiteForm? form;
       Uri? page;
       final edit = st.editUrl;
       if (edit != null && edit.startsWith('/add/')) {
         final r = await NamoApi.profileForm(edit);
         form = r.form;
-        page = r.page;
+        page = r.page.path == '/me/creator/profile' ? null : r.page;
+      }
+      // Пришли изменить анкету, а сайт сейчас не даёт: он объяснит почему.
+      if (form == null && page == null && st.code.isNotEmpty && st.notice.isEmpty && (edit != null || widget.query['edit'] != null)) {
+        if (edit == null || edit.startsWith('/add/')) st = await NamoApi.myProfile(query: const {'noedit': '1'});
       }
       final pub = st.publicUrl ?? Session.instance.me?.profileUrl;
       final id = pub == null ? null : RegExp(r'/p/(\d+)').firstMatch(pub)?.group(1);
@@ -328,6 +339,7 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
         controller: _scroll,
         padding: const EdgeInsets.fromLTRB(Ui.pad, 4, Ui.pad, 32),
         children: [
+          if (st.notice.isNotEmpty) _Notice(st.notice, color: Brand.ink2, bg: Brand.sheet),
           if (st.code.isNotEmpty && st.code != 'published') _StatusCard(state: st),
           if (form.notice.isNotEmpty) _Notice(form.notice, color: Brand.red, bg: Ui.redSoft),
           if (form.allErrors.isNotEmpty) _Notice(form.allErrors, color: Brand.red, bg: Ui.redSoft),
@@ -457,7 +469,12 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
           else ...[
             Text('Анкеты пока нет', style: BrandText.display(size: 24, weight: 900)),
             const SizedBox(height: 8),
-            Text('По ней бренды найдут вас в каталоге.', style: BrandText.body(size: 16)),
+            Text(
+              Session.instance.me?.createHint.isNotEmpty == true
+                  ? Session.instance.me!.createHint
+                  : 'По ней бренды найдут вас в каталоге.',
+              style: BrandText.body(size: 16),
+            ),
           ],
           const SizedBox(height: 20),
           if (st.code == 'unpaid' || st.code == 'expired') ...[

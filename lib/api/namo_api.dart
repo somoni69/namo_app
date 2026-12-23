@@ -111,17 +111,17 @@ abstract final class NamoApi {
     return Parse.notifications(Parse.doc(res.body));
   }
 
-  // ─────────────── заявки ───────────────
+  // ─────────────── объявления ───────────────
 
   static Future<List<BrandRequest>> requests() async {
     final res = await _http.get('/requests');
-    if (!res.ok) throw SiteException('Заявки не загрузились (${res.status}).');
+    if (!res.ok) throw SiteException('Объявления не загрузились (${res.status}).');
     return Parse.requests(Parse.doc(res.body));
   }
 
   static final _requestDates = <String, Future<String>>{};
 
-  /// Когда опубликована заявка («18.12.2026»). Пусто — сайт не сказал или нет связи.
+  /// Когда опубликовано объявление («18.12.2026»). Пусто — сайт не сказал или нет связи.
   static Future<String> requestDate(String id) => _requestDates[id] ??= _loadRequestDate(id);
 
   static Future<String> _loadRequestDate(String id) async {
@@ -458,8 +458,9 @@ abstract final class NamoApi {
 
   // ─────────────── моя анкета ───────────────
 
-  static Future<MyProfileState> myProfile() async {
-    final res = await _http.get('/me/creator/profile');
+  /// [query] — с чем сайт прислал на эту страницу: `wish=1` («отклик уйдёт сам»), `noedit=1` (почему анкету нельзя изменить).
+  static Future<MyProfileState> myProfile({Map<String, String> query = const {}}) async {
+    final res = await _http.get('/me/creator/profile', query: query);
     if (res.url.path.startsWith('/login') || res.status == 401) throw NeedLogin();
     if (!res.ok) throw SiteException('Анкета не загрузилась (${res.status}).');
     return MyProfileState.parse(Parse.doc(res.body));

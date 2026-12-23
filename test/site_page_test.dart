@@ -87,7 +87,7 @@ void main() {
     expect(sent.single.fields.map((e) => '${e.key}=${e.value}'), ['reason=переезжаю']);
   });
 
-  testWidgets('отклик на заявку: две кнопки выбора пола отправляют gender=f/m с правильными стилями', (tester) async {
+  testWidgets('отклик на объявление: две кнопки выбора пола отправляют gender=f/m с правильными стилями', (tester) async {
     const replyHtml = '''
 <section class="ad-card">
   <p>В анкете не указан пол — выберите, и отклик уйдёт.</p>

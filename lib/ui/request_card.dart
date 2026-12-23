@@ -6,11 +6,14 @@ import '../config.dart';
 import '../nav.dart';
 import 'kit.dart';
 
-/// Заявка бренда: лого, задача, кого ищут, город, «Откликнуться» и «Подробнее».
+/// Объявление бренда: лого, задача, кого ищут, город, «Откликнуться» и «Подробнее».
 class RequestCard extends StatelessWidget {
   const RequestCard({super.key, required this.r, required this.onReply});
   final BrandRequest r;
   final VoidCallback onReply;
+
+  /// «Модели, девушки» → «модели, девушки», но «SMM-специалист» остаётся как есть.
+  static String _lower(String s) => s.startsWith('SMM') ? s : s.toLowerCase();
 
   @override
   Widget build(BuildContext context) {
@@ -18,7 +21,7 @@ class RequestCard extends StatelessWidget {
     final rest = r.facts.where((f) => f.label != 'Город').toList();
     // Как в макете: задача крупно и жирно, рядом метка; ниже — бренд и кого ищут серым.
     final badge = r.badges.isNotEmpty ? r.badges.first : '';
-    final sub = [r.brand, if (r.who.isNotEmpty) 'кого ищут: ${r.who.toLowerCase()}'].where((s) => s.isNotEmpty).join(' · ');
+    final sub = [r.brand, if (r.who.isNotEmpty) 'кого ищут: ${_lower(r.who)}'].where((s) => s.isNotEmpty).join(' · ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

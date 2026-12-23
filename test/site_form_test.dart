@@ -208,4 +208,20 @@ void main() {
     expect(st.listingText, contains('В каталоге до 20 января'));
     expect(st.termActions.single.form, {'kind': 'model', 'months': '1'});
   });
+
+  test('страница «Моя анкета»: на проверке нет ни правки, ни «Создать анкету» из меню сайта', () {
+    final st = MyProfileState.parse(Parse.doc('''
+<header><a class="btn" href="/add">Разместить анкету</a></header>
+<section class="dash-main">
+<header class="dash-head"><div><h1>Моя анкета</h1></div></header>
+<p class="msg" data-toast>Запомнили: отклик уйдёт сам, как только анкета появится в каталоге.</p>
+<section class="panel"><div class="block">
+  <p><span class="st st-pending">На проверке</span></p>
+  <p>Модератор проверит анкету, обычно за два часа.</p>
+</div></section></section>'''));
+    expect(st.code, 'pending');
+    expect(st.editUrl, isNull);
+    expect(st.createUrl, isNull);
+    expect(st.notice, startsWith('Запомнили: отклик уйдёт сам'));
+  });
 }

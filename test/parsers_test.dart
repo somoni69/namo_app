@@ -139,7 +139,7 @@ void main() {
     expect(p.reportUrl, startsWith('tg://'));
   });
 
-  test('заявки брендов', () {
+  test('объявления брендов', () {
     final r = Parse.requests(
       Parse.doc('''
 <article class="call"><header class="call-top"><span class="firm-logo"><span>ТК</span><img src="/blogo/x.jpg"></span>
@@ -159,7 +159,7 @@ void main() {
     expect(r.isUrgent, isFalse);
   });
 
-  test('срочная заявка бренда', () {
+  test('срочное объявление бренда', () {
     final r = Parse.requests(
       Parse.doc('''
 <article class="call"><header class="call-top"><div><h2><a href="/b/99">Бренд X</a></h2></div></header>
@@ -364,12 +364,34 @@ void main() {
     expect(p.contact!.cost, '1 контакт: подписка от 90 сомони в месяц или 15 сомони за контакт');
   });
 
-  test('дата заявки — со страницы бренда, у нужной заявки', () {
+  test('дата объявления — со страницы бренда, у нужного объявления', () {
     final d = Parse.doc(
       '<article class="call"><p class="call-what">01.12.2026</p><a class="btn" href="/b/7/reply">Откликнуться</a></article>'
       '<article class="call"><p class="call-what">18.12.2026</p><a class="btn" href="/b/8/reply">Откликнуться</a></article>',
     );
     expect(Parse.requestDate(d, '8'), '18.12.2026');
     expect(Parse.requestDate(d, '9'), isEmpty);
+  });
+
+  test('кабинет автора: почему анкету нельзя изменить — вместо советов', () {
+    Me parse(String note) => Parse.me(
+      Uri.parse('https://namo.tj/me/creator'),
+      Parse.doc('<header class="dash-head"><div class="dash-head-who"><div><h1>Амина</h1>'
+          '<p><span class="st st-pending">На проверке</span></p></div></div></header>'
+          '<section class="block"><h2>Что добавить в анкету</h2><p class="muted">$note</p></section>'),
+    );
+    expect(parse('Анкета на проверке. Изменить её можно будет после решения модератора.').tipsNote, startsWith('Анкета на проверке.'));
+    expect(parse('Анкета заполнена. Обновляйте статистику раз в месяц.').tipsNote, isEmpty);
+  });
+
+  test('кабинет автора без анкеты: цена размещения — с сайта', () {
+    final me = Parse.me(
+      Uri.parse('https://namo.tj/me/creator'),
+      Parse.doc('<header class="dash-head"><div class="dash-head-who"><div><h1>Амина</h1></div></div></header>'
+          '<div class="empty"><h2>Создайте анкету</h2><p>По ней бренды найдут вас в каталоге. Размещение — от 15 сомони в месяц.</p>'
+          '<div class="row-btns"><a class="btn btn-red" href="/add">Создать анкету</a></div></div>'),
+    );
+    expect(me.hasProfile, isFalse);
+    expect(me.createHint, 'По ней бренды найдут вас в каталоге. Размещение — от 15 сомони в месяц.');
   });
 }

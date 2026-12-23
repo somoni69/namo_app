@@ -10,7 +10,7 @@ import '../nav.dart';
 import 'kit.dart';
 
 /// Промо-баннеры над выдачей — из CRM (/api/promos?place=catalog).
-/// Пока баннеров нет — заглушка «Здесь может быть ваше объявление» → поддержка.
+/// Пока баннеров нет — заглушка «Здесь может быть ваша реклама» → поддержка.
 /// Если баннеров несколько, работает бесконечная горизонтальная карусель с автопрокруткой
 /// (пауза при удержании/свайпе и при переключении вкладки за счёт TickerMode).
 /// Просмотры и нажатия считает сайт: показанный баннер — /api/promos/seen,
@@ -45,7 +45,7 @@ class PromoBanners extends StatefulWidget {
 
 class PromoBannersState extends State<PromoBanners> with SingleTickerProviderStateMixin {
   static const _stub = [
-    Promo(title: 'Здесь может быть ваше объявление', text: 'Расскажите о бренде авторам NAMO', href: '/support'),
+    Promo(title: 'Здесь может быть ваша реклама', text: 'Расскажите о бренде авторам NAMO', href: '/support'),
   ];
 
   /// При 0.92 и отступе карточки 5 px активный баннер выравнивается по Ui.pad (20 px),

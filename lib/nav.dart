@@ -37,7 +37,7 @@ abstract final class Nav {
     // Правка своей анкеты: страница кабинета и форма сайта /add/<вид>?edit=<id>.
     if (path == '/me/creator/profile' ||
         (RegExp(r'^/add/(model|blogger|smm|pro)$').hasMatch(path) && u.queryParameters['edit'] != null)) {
-      return const MyProfileScreen();
+      return MyProfileScreen(query: u.queryParameters);
     }
     if (path == '/favorites') return const SavedScreen();
     if (path == '/compare' || path == '/compare/') {
@@ -53,7 +53,7 @@ abstract final class Nav {
     return null;
   }
 
-  /// Вкладка нижнего меню для адреса: /catalog → Поиск, /requests → Заявки…
+  /// Вкладка нижнего меню для адреса: /catalog → Поиск, /requests → Объявления…
   static int? tabFor(Uri u) {
     if (!LinkPolicy.isInternal(u)) return null;
     return switch (u.path) {

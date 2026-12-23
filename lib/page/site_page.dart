@@ -46,11 +46,43 @@ class _SitePageScreenState extends State<SitePageScreen> {
   bool _busy = false;
   int _gen = 0;
 
+  /// Отправленное объявление или анкета: сайт сообщает, что с ними («Публикуем» → «Опубликовано»).
+  Timer? _live;
+  int _liveTries = 0;
+
   @override
   void initState() {
     super.initState();
     _title = widget.title ?? '';
     _load(_url);
+  }
+
+  @override
+  void dispose() {
+    _live?.cancel();
+    super.dispose();
+  }
+
+  /// Как livestate.js на сайте: первые две минуты раз в 5 секунд, дальше реже, около часа.
+  void _planLive() {
+    _live?.cancel();
+    final box = _root?.querySelector('[data-live-state]');
+    final url = box?.attributes['data-live-state'] ?? '';
+    if (url.isEmpty || box!.attributes['data-final'] == '1' || _liveTries >= 200) return;
+    _live = Timer(Duration(seconds: _liveTries < 24 ? 5 : 20), () async {
+      if (!mounted) return;
+      final state = WidgetsBinding.instance.lifecycleState;
+      final visible = (state == null || state == AppLifecycleState.resumed) && ModalRoute.of(context)?.isCurrent != false;
+      if (visible) {
+        _liveTries++;
+        try {
+          final code = '${(await SiteHttp.instance.get(url, json: true)).json['code'] ?? ''}';
+          final now = box.querySelector('[data-chip]')?.classes ?? const <String>{};
+          if (mounted && code.isNotEmpty && !now.contains('is-$code')) await _refreshQuiet();
+        } catch (_) {} // нет связи — спросим в следующий раз
+      }
+      if (mounted) _planLive();
+    });
   }
 
   Future<void> _load(Uri u) async {
@@ -108,6 +140,7 @@ class _SitePageScreenState extends State<SitePageScreen> {
       _title = title;
       _gen++;
     });
+    _planLive();
   }
 
   Future<void> _submit(SiteFormSubmit s) async {

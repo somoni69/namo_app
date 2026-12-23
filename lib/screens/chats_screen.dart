@@ -115,7 +115,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         text: brand
             ? 'Откройте анкету автора и нажмите «Связаться».'
             : 'Когда бренд напишет вам, разговор появится здесь.',
-        button: brand ? 'Найти автора' : 'Смотреть заявки',
+        button: brand ? 'Найти автора' : 'Смотреть объявления',
         onTap: () => HomeShell.go(brand ? 1 : 2),
       );
     }

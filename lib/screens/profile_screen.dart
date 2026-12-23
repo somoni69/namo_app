@@ -218,7 +218,7 @@ class _Cabinet extends StatelessWidget {
           else if (me.isCreator && !me.hasProfile)
             _RedCard(
               title: 'Создайте анкету',
-              text: 'По ней бренды найдут вас в каталоге.',
+              text: me.createHint.isNotEmpty ? me.createHint : 'По ней бренды найдут вас в каталоге.',
               button: 'Создать анкету',
               onTap: () => onOpen('/add', 'Анкета'),
             )
@@ -228,6 +228,12 @@ class _Cabinet extends StatelessWidget {
               text: tip.hint.isEmpty ? 'Брендам проще выбрать, когда анкета заполнена.' : tip.hint,
               button: 'Дополнить анкету',
               onTap: () => onOpen(tip.href, 'Моя анкета'),
+            )
+          else if (me.isCreator && me.tipsNote.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(color: Brand.sheet, borderRadius: BorderRadius.circular(18)),
+              child: Text(me.tipsNote, style: BrandText.body(size: 15, color: Brand.ink2)),
             )
           else if (me.isBrand)
             _RedCard(

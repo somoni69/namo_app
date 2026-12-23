@@ -11,7 +11,7 @@ import '../ui/kit.dart';
 import '../ui/request_card.dart';
 import 'login_screen.dart';
 
-/// Заявки брендов (/requests) и отклики автора. Откликнуться — бесплатно.
+/// Объявления брендов (/requests) и отклики автора. Откликнуться — бесплатно.
 class RequestsScreen extends StatefulWidget {
   const RequestsScreen({super.key});
 
@@ -73,7 +73,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
         child: Column(
           children: [
             PageTitle(
-              'Заявки',
+              'Объявления',
               action: ListenableBuilder(
                 listenable: Session.instance,
                 builder: (context, _) => NotificationBell(
@@ -127,8 +127,8 @@ class _RequestsScreenState extends State<RequestsScreen> {
               padding: const EdgeInsets.only(bottom: 14),
               child: Text(
                 items.isEmpty
-                    ? 'Открытых заявок сейчас нет. Загляните позже.'
-                    : 'Выберите заявку и откликнитесь: бренд увидит вашу анкету. Это бесплатно.',
+                    ? 'Открытых объявлений сейчас нет. Загляните позже.'
+                    : 'Выберите объявление и откликнитесь: бренд увидит вашу анкету. Отклик бесплатный, нужна только анкета в каталоге.',
                 style: BrandText.body(size: 14.5, color: Brand.ink3),
               ),
             );
@@ -145,7 +145,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
     if (me == null) {
       return _Empty(
         title: 'Ваши отклики',
-        text: 'Войдите, чтобы видеть, на какие заявки вы откликнулись и что ответил бренд.',
+        text: 'Войдите, чтобы видеть, на какие объявления вы откликнулись и что ответил бренд.',
         button: 'Войти',
         onTap: () => LoginScreen.show(context),
       );
@@ -155,8 +155,8 @@ class _RequestsScreenState extends State<RequestsScreen> {
         title: 'Откликов пока нет',
         text: me.isBrand
             ? 'Отклики авторов на ваши объявления — в разделе «Мои объявления».'
-            : 'Откликайтесь на заявки во вкладке «Все» — бренд увидит вашу анкету.',
-        button: me.isBrand ? 'Мои объявления' : 'Смотреть заявки',
+            : 'Откликайтесь на объявления во вкладке «Все» — бренд увидит вашу анкету.',
+        button: me.isBrand ? 'Мои объявления' : 'Смотреть объявления',
         onTap: () => me.isBrand ? Nav.open(context, '/me/brand/requests', title: 'Мои объявления') : _go(0),
       );
     }

@@ -399,7 +399,8 @@ class MyProfileState {
     final code = (st?.classes.firstWhere((c) => c.startsWith('st-'), orElse: () => '') ?? '').replaceFirst('st-', '');
     String? edit;
     String? create;
-    for (final a in d.querySelectorAll('a[href]')) {
+    // Только сама страница: в меню сайта «Разместить анкету» (/add) есть и у автора с анкетой.
+    for (final a in (d.querySelector('.dash-main') ?? d.body)?.querySelectorAll('a[href]') ?? const <Element>[]) {
       final h = a.attributes['href']!;
       if (edit == null && RegExp(r'^/add/[a-z]+\?edit=\d+').hasMatch(h)) edit = h;
       if (create == null && h == '/add') create = h;
