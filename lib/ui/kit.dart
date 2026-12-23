@@ -524,9 +524,12 @@ class PageTitle extends StatelessWidget {
 }
 
 class ErrorView extends StatelessWidget {
-  const ErrorView({super.key, required this.message, required this.onRetry});
+  const ErrorView({super.key, required this.message, required this.onRetry, this.color = Brand.ink2});
   final String message;
   final VoidCallback onRetry;
+
+  /// Цвет текста: на тёмной ленте — белый.
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -538,7 +541,7 @@ class ErrorView extends StatelessWidget {
           children: [
             const Icon(Icons.wifi_off_rounded, size: 40, color: Brand.ink3),
             const SizedBox(height: 14),
-            Text(message, textAlign: TextAlign.center, style: BrandText.body(size: 16)),
+            Text(message, textAlign: TextAlign.center, style: BrandText.body(size: 16, color: color)),
             const SizedBox(height: 18),
             Btn('Повторить', onPressed: onRetry, kind: BtnKind.outline, expand: false, height: 46),
           ],

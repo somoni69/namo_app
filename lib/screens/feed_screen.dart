@@ -9,7 +9,6 @@ import '../api/models.dart';
 import '../api/namo_api.dart';
 import '../api/site_http.dart';
 import '../config.dart';
-import '../nav.dart';
 import '../pay/pay_flow.dart';
 import '../ui/kit.dart';
 import 'author_screen.dart';
@@ -244,9 +243,6 @@ class _Feed extends ChangeNotifier {
   final items = <AuthorCard>[];
   int page = 0;
   bool more = true;
-
-  /// Сколько анкет скрыто за подпиской: после последней карточки говорим об этом.
-  int locked = 0;
   bool loading = false;
   String? error;
 
@@ -262,12 +258,15 @@ class _Feed extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      final r = await loader(filter, page + 1);
-      final seen = items.map((e) => e.id).toSet();
-      items.addAll(r.items.where((e) => e.photo.isNotEmpty && seen.add(e.id)));
-      page++;
-      more = r.hasMore && r.items.isNotEmpty;
-      locked = r.locked;
+      final had = items.length;
+      // Страница без новых карточек (нет фото или порядок сдвинулся) — сразу берём следующую.
+      do {
+        final r = await loader(filter, page + 1);
+        final seen = items.map((e) => e.id).toSet();
+        items.addAll(r.items.where((e) => e.photo.isNotEmpty && seen.add(e.id)));
+        page++;
+        more = r.hasMore && r.items.isNotEmpty;
+      } while (more && items.length == had);
     } on SiteException catch (e) {
       error = e.message;
     } catch (_) {
@@ -359,7 +358,7 @@ class _FeedPagerState extends State<_FeedPager> with AutomaticKeepAliveClientMix
           if (f.error != null) {
             return Theme(
               data: ThemeData.dark(),
-              child: ErrorView(message: f.error!, onRetry: () => f.load(reset: true)),
+              child: ErrorView(message: f.error!, onRetry: () => f.load(reset: true), color: Colors.white),
             );
           }
           if (!f.loading && !f.more) {
@@ -376,64 +375,26 @@ class _FeedPagerState extends State<_FeedPager> with AutomaticKeepAliveClientMix
           child: PageView.builder(
             controller: _cards,
             scrollDirection: Axis.vertical,
-            itemCount: f.items.length + (f.more || f.locked > 0 ? 1 : 0),
+            itemCount: f.items.length + (f.more ? 1 : 0),
             onPageChanged: (i) {
               _precache(i);
               if (i >= f.items.length - 4) f.load();
             },
             itemBuilder: (context, i) {
               if (i >= f.items.length) {
-                return f.more ? const Loading(color: Colors.white) : _FeedLocked(feed: f);
+                // Связь пропала посреди ленты: не крутим загрузку вечно, а даём повторить.
+                return f.error == null
+                    ? const Loading(color: Colors.white)
+                    : Theme(
+                        data: ThemeData.dark(),
+                        child: ErrorView(message: f.error!, onRetry: f.load, color: Colors.white),
+                      );
               }
               return _FeedCard(card: f.items[i]);
             },
           ),
         );
       },
-    );
-  }
-}
-
-/// Конец ленты без подписки: сколько анкет ещё есть и как их открыть.
-class _FeedLocked extends StatelessWidget {
-  const _FeedLocked({required this.feed});
-  final _Feed feed;
-
-  @override
-  Widget build(BuildContext context) {
-    final creator = Session.instance.me?.isCreator ?? false;
-    return Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            'Ещё анкет в каталоге: ${feed.locked}',
-            textAlign: TextAlign.center,
-            style: BrandText.display(size: 26, weight: 900, color: Colors.white),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            creator
-                ? 'Весь каталог видят бренды с подпиской. Вы посмотрели лучшие анкеты этой вкладки.'
-                : 'Без подписки видны первые, лучшие анкеты. С подпиской — весь каталог и контакты, чтобы писать авторам.',
-            textAlign: TextAlign.center,
-            style: BrandText.body(size: 16, color: const Color(0xE6FFFFFF)),
-          ),
-          const SizedBox(height: 22),
-          if (!creator) ...[
-            Btn(
-              'Подписка',
-              onPressed: () async {
-                await Nav.open(context, '/me/brand/plan', title: 'Подписка');
-                await feed.load(reset: true);
-              },
-            ),
-            const SizedBox(height: 10),
-          ],
-          Btn('В начало ленты', kind: BtnKind.white, onPressed: () => feed.toTop?.call()),
-        ],
-      ),
     );
   }
 }

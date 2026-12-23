@@ -71,13 +71,10 @@ class AuthorCard {
 }
 
 class CatalogPage {
-  CatalogPage(this.items, this.total, this.hasMore, {this.locked = 0});
+  CatalogPage(this.items, this.total, this.hasMore);
   final List<AuthorCard> items;
   final int total;
   final bool hasMore;
-
-  /// Сколько анкет скрыто за подпиской (`X-Locked`).
-  final int locked;
 }
 
 /// Фото или видео в галерее анкеты.

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:namo_app/api/models.dart';
+import 'package:namo_app/api/site_http.dart';
 import 'package:namo_app/screens/feed_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -42,27 +43,51 @@ void main() {
     expect(asked.length, 3);
   });
 
-  testWidgets('лента: после последней карточки — сколько анкет открывает подписка; крупный шрифт не ломает шапку', (tester) async {
+  testWidgets('лента: связь пропала посреди списка — «Повторить» догружает; крупный шрифт не ломает шапку', (tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.platformDispatcher.textScaleFactorTestValue = 1.5;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     tester.view.physicalSize = const Size(1080, 2424);
     tester.view.devicePixelRatio = 2.625;
     addTearDown(tester.view.reset);
-    final card = AuthorCard(
-      id: '1', name: 'Анна', line: 'Модель, Душанбе', extra: const [], terms: '', photo: '/img/1/0.jpg?w=560', badges: const []);
+    AuthorCard card(String id, String name, {String photo = '/img/1/0.jpg?w=560'}) => AuthorCard(
+      id: id, name: name, line: 'Модель, Душанбе', extra: const [], terms: '', photo: photo, badges: const []);
+    var online = false;
+    final pages = <int>[];
     await tester.pumpWidget(
-      MaterialApp(home: Scaffold(body: FeedScreen(loader: (f, page) async => CatalogPage([card], 1, false, locked: 116)))),
+      MaterialApp(
+        home: Scaffold(
+          body: FeedScreen(
+            loader: (f, page) async {
+              pages.add(page);
+              if (page == 1) return CatalogPage([card('1', 'Анна')], 3, true);
+              if (!online) throw SiteException('Нет связи.');
+              // На второй странице карточка без фото: лента сразу берёт третью.
+              if (page == 2) return CatalogPage([card('2', 'Без фото', photo: '')], 3, true);
+              return CatalogPage([card('3', 'Мадина')], 3, false);
+            },
+          ),
+        ),
+      ),
     );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await settle();
     expect(find.text('Анна'), findsOneWidget);
     await tester.fling(find.text('Анна'), const Offset(0, -500), 2000);
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(find.text('Ещё анкет в каталоге: 116'), findsOneWidget);
-    expect(find.text('Подписка'), findsOneWidget);
+    await settle();
+    expect(find.text('Нет связи.'), findsOneWidget);
+    expect(find.text('Подписка'), findsNothing);
+
+    online = true;
+    await tester.tap(find.text('Повторить'));
+    await settle();
+    expect(find.text('Мадина'), findsOneWidget);
+    expect(pages, [1, 2, 2, 3]);
     expect(tester.takeException(), isNull);
   });
 }

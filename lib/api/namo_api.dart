@@ -24,8 +24,7 @@ abstract final class NamoApi {
     final items = await compute(_parseCards, res.body);
     final total = int.tryParse(res.headers['x-total'] ?? '') ?? items.length;
     final more = res.headers['x-more'] == '1';
-    final locked = int.tryParse(res.headers['x-locked'] ?? '') ?? 0;
-    return CatalogPage(items, total, more, locked: locked);
+    return CatalogPage(items, total, more);
   }
 
   static Future<CatalogOptions>? _optionsLoad;
