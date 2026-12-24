@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:namo_app/api/parsers.dart';
+import 'package:namo_app/nav.dart';
 import 'package:namo_app/page/site_page.dart';
+import 'package:namo_app/screens/add_kind_screen.dart';
+import 'package:namo_app/screens/my_profile_screen.dart';
 import 'package:namo_app/ui/kit.dart';
 import 'package:namo_app/ui/request_card.dart';
 
@@ -124,6 +127,56 @@ void main() {
     expect(sent[0].action, '/b/42/reply');
     expect(sent[0].fields.map((e) => '${e.key}=${e.value}'), ['gender=f']);
     expect(sent[1].fields.map((e) => '${e.key}=${e.value}'), ['gender=m']);
+  });
+
+  testWidgets('отклик без нужной анкеты: видно, какая есть и какая нужна, номер объявления не теряется', (tester) async {
+    Future<List<String>> tapAll(String foot, List<String> texts, List<String> buttons) async {
+      final opened = <String>[];
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SiteHtmlView(
+            key: UniqueKey(),
+            root: Parse.doc('<article class="ad-card"><footer class="ad-card-foot">$foot</footer></article>').querySelector('.ad-card')!,
+            base: Uri.parse('https://namo.tj/b/42/reply'),
+            cookie: '',
+            onLink: (h) async => opened.add(h),
+            onSubmit: (_) async {},
+          ),
+        ),
+      ));
+      for (final x in texts) {
+        expect(find.textContaining(x, findRichText: true), findsWidgets);
+      }
+      for (final b in buttons) {
+        await tester.tap(find.text(b));
+        await tester.pumpAndSettle();
+      }
+      return opened;
+    }
+
+    expect(
+      await tapAll(
+        '<p>У вас анкета модели, а бренд ищет блогера. Заполните анкету блогера: отклик уйдёт сам, как только она выйдет.</p>'
+        '<p class="ad-card-act"><a class="btn btn-red btn-lg" href="/add/blogger?reply=42">Заполнить анкету блогера</a></p>',
+        ['У вас анкета модели, а бренд ищет блогера'],
+        ['Заполнить анкету блогера'],
+      ),
+      ['/add/blogger?reply=42'],
+    );
+    expect(
+      await tapAll(
+        '<p>У вас анкета модели на проверке, а бренд ищет блогера. Анкету блогера можно заполнить после решения модератора.</p>'
+        '<p class="ad-card-act"><a class="btn btn-red" href="/requests">Другие объявления</a><a class="btn" href="/me/creator">Мой кабинет</a></p>',
+        ['после решения модератора'],
+        ['Другие объявления', 'Мой кабинет'],
+      ),
+      ['/requests', '/me/creator'],
+    );
+
+    final pick = Nav.nativeFor(Uri.parse('https://namo.tj/add?reply=42'));
+    expect((pick as AddKindScreen).reply, '42');
+    final fix = Nav.nativeFor(Uri.parse('https://namo.tj/me/creator/profile?reply=42'));
+    expect((fix as MyProfileScreen).query['reply'], '42');
   });
 
   testWidgets('объявление на проверке: «Отозвать» спрашивает и шлёт withdraw=1', (tester) async {

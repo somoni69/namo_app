@@ -10,7 +10,10 @@ import 'login_screen.dart';
 
 /// «Кто вы?» — первый шаг анкеты автора (/add): выбор категории карточками.
 class AddKindScreen extends StatefulWidget {
-  const AddKindScreen({super.key});
+  const AddKindScreen({super.key, this.reply});
+
+  /// Объявление, с которого пришли («Откликнуться»): сайт запомнит его, и отклик уйдёт сам.
+  final String? reply;
 
   @override
   State<AddKindScreen> createState() => _AddKindScreenState();
@@ -48,6 +51,11 @@ class _AddKindScreenState extends State<AddKindScreen> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  String _href(_Kind k) {
+    final ad = int.tryParse(widget.reply ?? '');
+    return ad == null ? '/add/${k.slug}' : '/add/${k.slug}?reply=$ad';
   }
 
   /// Категории берём с сайта: появится новая — она будет и здесь.
@@ -92,7 +100,7 @@ class _AddKindScreenState extends State<AddKindScreen> {
           ),
           const SizedBox(height: 22),
           for (final k in _kinds) ...[
-            _KindCard(kind: k, onTap: () => Nav.open(context, '/add/${k.slug}', title: k.title)),
+            _KindCard(kind: k, onTap: () => Nav.open(context, _href(k), title: k.title)),
             const SizedBox(height: 12),
           ],
           const SizedBox(height: 14),

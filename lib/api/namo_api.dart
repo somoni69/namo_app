@@ -475,8 +475,10 @@ abstract final class NamoApi {
   }
 
   /// Форма правки анкеты. null — сайт её сейчас не даёт (вернётся адрес страницы, которую он показал).
-  static Future<({SiteForm? form, Uri page})> profileForm(String editUrl) async {
-    final res = await _http.get(editUrl);
+  /// [reply] — объявление, с которого пришли исправить анкету: сайт запоминает его на странице формы, и отклик уходит сам.
+  static Future<({SiteForm? form, Uri page})> profileForm(String editUrl, {String? reply}) async {
+    final ad = int.tryParse(reply ?? '');
+    final res = await _http.get(editUrl, query: {if (ad != null) 'reply': '$ad'});
     if (res.url.path.startsWith('/login')) throw NeedLogin();
     return (form: SiteForm.parse(Parse.doc(res.body)), page: res.url);
   }

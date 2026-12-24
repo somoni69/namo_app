@@ -46,7 +46,7 @@ abstract final class Nav {
         initialCards: u.queryParameters['view'] == 'cards',
       );
     }
-    if (path == '/add' || path == '/add/') return const AddKindScreen();
+    if (path == '/add' || path == '/add/') return AddKindScreen(reply: u.queryParameters['reply']);
     if (path == '/support') return const SupportScreen();
     if (path == '/me/creator/calendar') return const CalendarScreen();
     if (path == '/me/notifications') return const NotificationsScreen();

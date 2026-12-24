@@ -79,7 +79,7 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
       Uri? page;
       final edit = st.editUrl;
       if (edit != null && edit.startsWith('/add/')) {
-        final r = await NamoApi.profileForm(edit);
+        final r = await NamoApi.profileForm(edit, reply: widget.query['reply']);
         form = r.form;
         page = r.page.path == '/me/creator/profile' ? null : r.page;
       }
