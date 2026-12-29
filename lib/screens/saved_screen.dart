@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../api/models.dart';
 import '../api/namo_api.dart';
@@ -66,20 +65,11 @@ class _SavedScreenState extends State<SavedScreen> {
         ),
         title: Text('Сохранённые', style: BrandText.display(size: 22, weight: 800)),
         actions: [
-          if (items != null && items.isNotEmpty) ...[
-            IconButton(
-              tooltip: 'Поделиться списком',
-              icon: const Icon(Icons.ios_share_rounded, color: Brand.ink),
-              onPressed: () => SharePlus.instance.share(ShareParams(
-                text: 'Авторы NAMO\n${SiteHttp.instance.resolve('/favorites?ids=${items.map((c) => c.id).join(',')}')}',
-              )),
+          if (items != null && items.length >= 2)
+            TextButton(
+              onPressed: () => Nav.open(context, '/compare?ids=${items.take(5).map((c) => c.id).join(',')}', title: 'Сравнение'),
+              child: Text('Сравнить', style: BrandText.body(size: 15, weight: 700, color: Brand.red)),
             ),
-            if (items.length >= 2)
-              TextButton(
-                onPressed: () => Nav.open(context, '/compare?ids=${items.take(5).map((c) => c.id).join(',')}', title: 'Сравнение'),
-                child: Text('Сравнить', style: BrandText.body(size: 15, weight: 700, color: Brand.red)),
-              ),
-          ],
         ],
       ),
       body: items == null

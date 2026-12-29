@@ -136,6 +136,9 @@ abstract final class NamoApi {
 
   // ─────────────── вход ───────────────
 
+  /// Вход проверяющего может поднимать демо-мир на сервере: обычно 5–15 секунд, под нагрузкой дольше.
+  static const _enterTimeout = Duration(seconds: 90);
+
   /// Вход или регистрация по номеру и паролю (`/account/enter`, как окно оплаты на сайте).
   /// Возвращает null при успехе или (поле, причина).
   static Future<(String, String)?> enter(String phone, String password) async {
@@ -144,7 +147,7 @@ abstract final class NamoApi {
       'phone': phone,
       'password': password,
       'next': '/me',
-    });
+    }, timeout: _enterTimeout);
     final j = res.json;
     if (j['ok'] == true) {
       await Session.instance.refresh();
@@ -187,7 +190,7 @@ abstract final class NamoApi {
 
   /// Вход проверяющих App Store и Google Play по коду из заметок для проверки.
   static Future<bool> reviewLogin(String code) async {
-    final res = await _http.postFields('/login/review', [MapEntry('code', code)]);
+    final res = await _http.postFields('/login/review', [MapEntry('code', code)], timeout: _enterTimeout);
     if (res.status == 404) throw SiteException('Вход для проверки сейчас выключен.');
     final ok = res.url.path.startsWith('/me');
     if (ok) {
@@ -553,6 +556,13 @@ abstract final class NamoApi {
     return res.json;
   }
 
+  /// Демо-мир: SmartPay нет, сайт засчитывает оплату сам, когда открывают ссылку. Открываем её здесь, а не в браузере:
+  /// у браузера нет cookie демо-мира, и он попал бы на настоящий сайт, где такой оплаты нет.
+  static Future<String> payDemo(String token) async {
+    await _http.get('/pay/$token');
+    return payState(token);
+  }
+
   static Future<String> payState(String token) async {
     final res = await _http.get('/pay/state/$token', json: true);
     return '${res.json['status'] ?? 'wait'}';
@@ -610,6 +620,12 @@ class Session extends ChangeNotifier {
 
   bool get loggedIn => me != null;
 
+  /// Проверяющий Apple или Google в демо-мире сайта.
+  bool demo = false;
+
+  /// Меняется при входе в демо-мир и выходе из него: авторы там другие, лента и поиск загружаются заново.
+  int world = 0;
+
   /// Первая проверка входа закончилась (или связи нет): уже известно, вошёл ли человек.
   Future<void> get ready => _ready.future;
 
@@ -644,6 +660,11 @@ class Session extends ChangeNotifier {
       me = await NamoApi.me();
     } catch (_) {
       // нет связи — оставляем прежнее состояние
+    }
+    final inDemo = await SiteHttp.instance.inDemo();
+    if (inDemo != demo) {
+      demo = inDemo;
+      if (loaded) world++; // при запуске экраны и так загрузились с этой cookie
     }
     loaded = true;
     if (!_ready.isCompleted) _ready.complete();

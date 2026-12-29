@@ -98,6 +98,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   Future<void> _start() async {
     if (!Session.instance.loggedIn) {
+      // Вызываемся из initState: другой экран можно открыть только после первого кадра.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
       final ok = await LoginScreen.show(context, reason: 'Войдите, чтобы открыть переписку.');
       if (!ok) {
         if (mounted) Navigator.of(context).maybePop();
@@ -372,6 +375,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
+  static PopupMenuItem<String> _menuItem(String value, IconData icon, String label, {Color color = Brand.ink}) =>
+      PopupMenuItem(
+        value: value,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          children: [
+            Icon(icon, size: 22, color: color),
+            const SizedBox(width: 14),
+            Expanded(child: Text(label, style: BrandText.body(size: 16, weight: 500, color: color))),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final name = _head?.name.isNotEmpty == true ? _head!.name : (widget.row?.name ?? 'Чат');
@@ -422,7 +438,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         ),
         actions: [
           PopupMenuButton<String>(
+            tooltip: 'Действия',
             icon: const Icon(Icons.more_horiz_rounded, color: Brand.ink),
+            // Белая карточка под кнопкой: имя собеседника остаётся видно.
+            position: PopupMenuPosition.under,
+            offset: const Offset(-8, 6),
+            color: Brand.studio,
+            surfaceTintColor: Colors.transparent,
+            elevation: 10,
+            shadowColor: const Color(0x40000000),
+            menuPadding: const EdgeInsets.symmetric(vertical: 6),
+            constraints: const BoxConstraints(minWidth: 250, maxWidth: 320),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: const BorderSide(color: Brand.line),
+            ),
             onSelected: (v) {
               switch (v) {
                 case 'profile':
@@ -440,14 +470,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               }
             },
             itemBuilder: (_) => [
-              if (_head?.profileUrl != null) const PopupMenuItem(value: 'profile', child: Text('Анкета автора')),
+              if (_head?.profileUrl != null) _menuItem('profile', Icons.person_outline_rounded, 'Анкета автора'),
               if (Session.instance.me?.isBrand == true)
-                const PopupMenuItem(value: 'others', child: Text('Другие кандидаты')),
+                _menuItem('others', Icons.person_search_outlined, 'Другие кандидаты'),
               if (_status == 'open' && !_needPay && _deal == 'none')
-                const PopupMenuItem(value: 'agree', child: Text('Мы договорились')),
-              if (_canPropose) PopupMenuItem(value: 'day', child: Text(_proposeLabel)),
-              const PopupMenuItem(value: 'telegram', child: Text('Продолжить в Telegram')),
-              if (_status == 'open') const PopupMenuItem(value: 'close', child: Text('Завершить разговор')),
+                _menuItem('agree', Icons.handshake_outlined, 'Мы договорились'),
+              if (_canPropose) _menuItem('day', Icons.calendar_today_outlined, _proposeLabel),
+              // Как на сайте: только в открытом разговоре; в демо-мире проверяющих бота нет.
+              if (_status == 'open' && !_needPay && !Session.instance.demo)
+                _menuItem('telegram', Icons.send_outlined, 'Продолжить в Telegram'),
+              if (_status == 'open') ...[
+                const PopupMenuDivider(height: 9, indent: 16, endIndent: 16, color: Brand.line),
+                _menuItem('close', Icons.logout_rounded, 'Завершить разговор', color: Brand.red),
+              ],
             ],
           ),
         ],

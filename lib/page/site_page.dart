@@ -19,6 +19,7 @@ import '../ui/author_tile.dart';
 import '../ui/kit.dart';
 import '../ui/request_card.dart';
 import '../ui/dialogs.dart';
+import 'settings_trim.dart';
 
 /// Страница сайта NAMO, нарисованная нативно.
 ///
@@ -129,6 +130,7 @@ class _SitePageScreenState extends State<SitePageScreen> {
     }
     final d = Parse.doc(res.body);
     final root = d.querySelector('.dash-main') ?? d.querySelector('main') ?? d.body;
+    if (root != null && to.path == '/me/settings') trimSettings(root);
     _cookie = await SiteHttp.instance.cookieHeader();
     if (!mounted) return;
     final h1 = (root?.querySelector('h1')?.text ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -451,6 +453,13 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
     if (c.contains('board') && e.querySelector('article.print') != null) return [_cardsGrid(e)];
     if (c.contains('calls') || (tag == 'article' && c.contains('call'))) return _calls(e);
     if (tag == 'article' && c.contains('print')) return [_cardsGrid(e.parent ?? e)];
+    if (tag == 'article' && c.contains('item') && e.id.startsWith('ad-')) return [_myAd(e)];
+    if (tag == 'article' && c.contains('reply')) return [_reply(e)];
+    if (tag == 'p' && _isReplies) {
+      // «Мои объявления» над заголовком — то же, что стрелка «Назад».
+      if (e.children.length == 1 && e.children.first.attributes['href'] == '/me/brand/requests') return const [];
+      if (_text(e).startsWith('«Выбрать»')) return [_repliesHint(e)];
+    }
     if (tag == 'section' && c.contains('spark')) return [_spark(e)];
     if (tag == 'dl' && c.contains('kpis')) return [_kpis(e)];
     if (c.contains('tel-row')) return [_telRow(e, form)];
@@ -578,6 +587,229 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
         padding: EdgeInsets.only(top: top, bottom: 6),
         child: Text(_text(e), style: BrandText.display(size: size, weight: weight)),
       );
+
+  /// «Мои объявления»: карточка с цветным статусом и кнопкой к откликам.
+  /// У закрытого объявления сайт пишет только «Откликов: 5» без ссылки, хотя страница откликов есть, — ведём на неё сами.
+  Widget _myAd(dom.Element e) {
+    final body = e.querySelector('.item-body');
+    final st = body?.querySelector('.st');
+    final code = st?.classes.firstWhere((x) => x.startsWith('st-'), orElse: () => '') ?? '';
+    final (fg, bg) = switch (code) {
+      'st-published' => (Ui.green, Ui.greenSoft),
+      'st-fix' || 'st-unpaid' => (Brand.red, Ui.redSoft),
+      _ => (Brand.ink2, Brand.sheet),
+    };
+    final rows = body?.children ?? const <dom.Element>[];
+    final heading = body?.querySelector('h2');
+    final task = body?.querySelector('p.text');
+    final meta = rows.where((x) => x.localName == 'p' && x.classes.contains('meta')).firstOrNull;
+    final statusRow = rows.where((x) => x.querySelector('.st') != null).firstOrNull;
+    final rest = rows.where((x) => x != heading && x != task && x != meta && x != statusRow);
+
+    // «Объявление #230, 08.12.2026, Душанбе» → «Душанбе · 08.12.2026 · № 230»
+    final m = RegExp(r'^Объявление #(\d+), ([\d.]+)(?:, (.+))?$').firstMatch(_text(meta));
+    final info = m == null ? _text(meta) : [?m[3], m[2]!, '№ ${m[1]}'].join(' · ');
+
+    final counts = _text(statusRow?.querySelector('.meta'));
+    int count(String word) => int.tryParse(RegExp('$word: (\\d+)').firstMatch(counts)?.group(1) ?? '') ?? 0;
+    final replies = count('Откликов');
+    final fresh = count('новых');
+
+    final acts = e.querySelector('.item-acts')?.children ?? const <dom.Element>[];
+    bool toReplies(dom.Element x) => (x.attributes['href'] ?? '').startsWith('/me/brand/requests/');
+    // У объявлений прежней формы (без описания .text) страницы откликов нет: отклики ниже, в «Прежних запросах».
+    final repliesHref = acts.where(toReplies).firstOrNull?.attributes['href'] ??
+        (task != null ? '/me/brand/requests/${e.id.substring(3)}' : '');
+    final adHref = heading?.querySelector('a')?.attributes['href'] ?? '';
+    final hint = switch (code) {
+      'st-pending' => 'Модератор проверяет объявление.',
+      'st-published' when replies == 0 => 'Откликов пока нет.',
+      _ => '',
+    };
+    final more = [
+      for (final a in acts)
+        if (!toReplies(a) && !_skip(a)) ..._block(a, null),
+      if (adHref.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Btn('Подробнее', kind: BtnKind.outline, expand: false, height: 46, onPressed: () => widget.onLink(adHref)),
+        ),
+    ];
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Brand.studio,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Brand.line, width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (st != null) ...[Tag(_text(st), color: fg, bg: bg), const SizedBox(height: 10)],
+          Text(_text(heading), style: BrandText.display(size: 20, weight: 800)),
+          if (task != null) ...[
+            const SizedBox(height: 6),
+            Text(_text(task), style: BrandText.body(size: 16, color: Brand.ink)),
+          ],
+          const SizedBox(height: 6),
+          Text(info, style: BrandText.body(size: 14, color: Brand.ink3)),
+          for (final x in rest) ..._block(x, null),
+          if (hint.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(hint, style: BrandText.body(size: 15, color: Brand.ink2)),
+          ],
+          if (replies > 0) ...[
+            const SizedBox(height: 14),
+            if (repliesHref.isEmpty)
+              Text(counts, style: BrandText.body(size: 15, weight: 700, color: Brand.ink))
+            else
+              Btn(
+                fresh > 0 ? 'Смотреть отклики: $replies, новых $fresh' : 'Смотреть отклики: $replies',
+                kind: fresh > 0 ? BtnKind.red : BtnKind.dark, // красная — есть непросмотренные
+                height: 48,
+                onPressed: () => widget.onLink(repliesHref),
+              ),
+          ],
+          if (more.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(spacing: 10, children: more),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Страница откликов на объявление бренда.
+  bool get _isReplies => RegExp(r'^/me/brand/requests/\d+/?$').hasMatch(widget.base.path);
+
+  /// Пояснение к кнопкам: каждая мысль с новой строки, про «Выбрать» — только если такая кнопка есть (набор открыт).
+  Widget _repliesHint(dom.Element e) {
+    final canPick = widget.root.querySelector('form[action\$="/pick"]') != null;
+    final nodes = <dom.Node>[];
+    for (final n in e.nodes) {
+      if (n is! dom.Text) {
+        nodes.add(n);
+        continue;
+      }
+      for (final line in n.text.trim().split(RegExp(r'(?<=\.)\s+(?=«|Новый)'))) {
+        if (line.isEmpty || (!canPick && line.startsWith('«Выбрать»'))) continue;
+        if (nodes.isNotEmpty) nodes.add(dom.Element.tag('br'));
+        nodes.add(dom.Text('$line '));
+      }
+    }
+    return _notice(_paragraph(nodes, BrandText.body(size: 15, color: Brand.ink), null) ?? const SizedBox.shrink(), e.classes);
+  }
+
+  /// Отклик автора: кто это, сколько стоит и что можно сделать.
+  Widget _reply(dom.Element e) {
+    final st = e.querySelector('.st');
+    final (fg, bg) = switch (st?.classes.firstWhere((x) => x.startsWith('st-'), orElse: () => '')) {
+      'st-pending' => (Brand.red, Ui.redSoft), // новый
+      'st-published' => (Ui.green, Ui.greenSoft), // выбрали
+      _ => (Brand.ink2, Brand.sheet),
+    };
+    final name = _text(e.querySelector('h2'));
+    final href = e.querySelector('h2 a')?.attributes['href'] ?? '';
+    final price = e.querySelector('.reply-price');
+    final about = _text(e.querySelector('.reply-about'));
+    void open() => widget.onLink(href);
+
+    final main = <Widget>[];
+    Widget? skip;
+    for (final a in e.querySelector('.acts')?.children ?? const <dom.Element>[]) {
+      final b = a.localName == 'form' ? a.querySelector('button') : a;
+      if (b == null) continue;
+      void press() => a.localName == 'form'
+          ? _submitForm(_forms.putIfAbsent(a, () => _FormState(a)), b)
+          : _tapLink(a, a.attributes['href'] ?? '');
+      if (b.classes.contains('txt')) {
+        skip = TextButton(
+          onPressed: press,
+          child: Text(_text(b), style: BrandText.body(size: 15, weight: 600, color: Brand.ink3)),
+        );
+      } else {
+        main.add(Btn(_text(b), height: 48, kind: b.classes.contains('btn-red') ? BtnKind.red : BtnKind.outline, onPressed: press));
+      }
+    }
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      decoration: BoxDecoration(
+        color: Brand.studio,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Brand.line, width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: open,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: SizedBox(
+                    width: 84,
+                    height: 104,
+                    child: NetImage(
+                      e.querySelector('.reply-photo img')?.attributes['src'] ?? '',
+                      cookie: widget.cookie,
+                      placeholder: _text(e.querySelector('.reply-photo span')),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          if (st != null) Tag(_text(st), color: fg, bg: bg),
+                          const Spacer(),
+                          Text(_text(e.querySelector('time')), style: BrandText.body(size: 14, color: Brand.ink3)),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: BrandText.display(size: 19, weight: 800)),
+                      const SizedBox(height: 4),
+                      Text(_text(e.querySelector('.meta')), style: BrandText.body(size: 14.5, color: Brand.ink3)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (price != null) ...[const SizedBox(height: 8), ?_paragraphOf(price, null)],
+          if (about.isNotEmpty) Text(about, style: BrandText.body(size: 15, color: Brand.ink2)),
+          const SizedBox(height: 12),
+          if (main.isNotEmpty)
+            Row(
+              children: [
+                for (final (i, b) in main.indexed) ...[if (i > 0) const SizedBox(width: 10), Expanded(child: b)],
+              ],
+            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              TextButton(
+                onPressed: open,
+                child: Text('Смотреть анкету', style: BrandText.body(size: 15, weight: 700, color: Brand.ink)),
+              ),
+              ?skip,
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _planCard(dom.Element e) {
     final isMine = e.classes.contains('is-mine');
@@ -799,7 +1031,9 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
             Container(
               decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.line))),
               padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: _blocks(items[i], form)),
+              child: e.classes.contains('sess')
+                  ? _session(items[i], form)
+                  : Column(crossAxisAlignment: CrossAxisAlignment.start, children: _blocks(items[i], form)),
             )
           else
             Padding(
@@ -818,6 +1052,25 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
                 ],
               ),
             ),
+      ],
+    );
+  }
+
+  /// Устройство, где открыт аккаунт: слева название и дата, справа «Выйти».
+  Widget _session(dom.Element li, _FormState? form) {
+    final out = li.children.where((x) => x.localName == 'form').toList();
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final x in li.children)
+                if (!out.contains(x)) ..._block(x, form),
+            ],
+          ),
+        ),
+        for (final f in out) ...[const SizedBox(width: 12), ..._block(f, form)],
       ],
     );
   }
@@ -922,14 +1175,24 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
     final copy = e.clone(true)..querySelector('summary')?.remove();
     return Theme(
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-      child: ExpansionTile(
+      // Свой Material: на серой плашке иначе не видно отклика на нажатие.
+      child: Material(
+        type: MaterialType.transparency,
+        child: ExpansionTile(
         tilePadding: EdgeInsets.zero,
         childrenPadding: const EdgeInsets.only(bottom: 8),
         initiallyExpanded: e.attributes.containsKey('open'),
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
         title: Text(title, style: BrandText.display(size: 17, weight: 800)),
         subtitle: sub.isEmpty ? null : Text(sub, style: BrandText.body(size: 13.5, color: Brand.ink3)),
-        children: _blocks(copy, form),
+        // На всю ширину: иначе узкое содержимое ExpansionTile ставит по центру.
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: _blocks(copy, form)),
+          ),
+        ],
+        ),
       ),
     );
   }

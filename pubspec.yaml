@@ -68,12 +68,13 @@ flutter_launcher_icons:
   adaptive_icon_monochrome: "assets/brand/icon-monochrome.png"
 
 # Нативный сплэш: dart run flutter_native_splash:create
+# Только чёрный фон (Brand.ink): логотип рисует lib/ui/splash_intro.dart, лента под ним тоже чёрная.
+# Пустая картинка для Android 12+ обязательна: без неё система покажет иконку приложения.
 flutter_native_splash:
-  color: "#ffffff"
-  image: "assets/brand/splash-mark.png"
+  color: "#0b0b0c"
   android_12:
-    color: "#ffffff"
-    image: "assets/brand/splash-mark-android12.png"
+    color: "#0b0b0c"
+    image: "assets/brand/splash-empty.png"
   android: true
   ios: true
   fullscreen: false

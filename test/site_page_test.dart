@@ -209,6 +209,85 @@ void main() {
     expect(sent.single.fields.map((e) => '${e.key}=${e.value}'), ['id=42', 'withdraw=1']);
   });
 
+  testWidgets('мои объявления: из закрытого набора можно открыть отклики, из прежней формы — нет', (tester) async {
+    const adsHtml = '''
+<section class="dash-main"><div class="items">
+<article class="item" id="ad-230"><div class="item-body">
+  <h2><a href="/b/230">Модели</a></h2><p class="meta">Объявление #230, 08.12.2026, Душанбе</p><p class="text">Съёмка каталога</p>
+  <p><span class="st st-removed">Набор закрыт</span> <span class="meta">Откликов: 5</span></p></div><div class="item-acts"></div></article>
+<article class="item" id="ad-231"><div class="item-body">
+  <h2><a href="/b/231">Блогеры</a></h2><p class="meta">Объявление #231, 09.12.2026</p><p class="text">Обзор кафе</p>
+  <p><span class="st st-published">Набор открыт</span> <span class="meta">Откликов: 3, новых: 2</span></p></div>
+  <div class="item-acts"><a class="btn btn-sm btn-red" href="/me/brand/requests/231">Отклики: 3</a>
+  <form method="post" action="/me/campaign/close"><input type="hidden" name="id" value="231"><button class="btn btn-sm" type="submit">Закрыть набор</button></form></div></article>
+<article class="item" id="ad-7"><div class="item-body">
+  <h2>Старое</h2><p class="meta">Объявление #7, 01.02.2026, Кафе</p>
+  <p><span class="st st-removed">Набор закрыт</span> <span class="meta">Откликов: 4</span></p></div><div class="item-acts"></div></article>
+</div></section>''';
+    final links = <String>[];
+    await tester.binding.setSurfaceSize(const Size(390, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SiteHtmlView(
+          root: Parse.doc(adsHtml).querySelector('.dash-main')!,
+          base: Uri.parse('https://namo.tj/me/brand/requests'),
+          cookie: '',
+          onLink: (h) async => links.add(h),
+          onSubmit: (_) async {},
+        ),
+      ),
+    ));
+    expect(find.text('Душанбе · 08.12.2026 · № 230'), findsOneWidget);
+    await tester.tap(find.text('Смотреть отклики: 5'));
+    await tester.tap(find.text('Смотреть отклики: 3, новых 2'));
+    await tester.tap(find.text('Подробнее').first);
+    expect(links, ['/me/brand/requests/230', '/me/brand/requests/231', '/b/230']);
+    expect(find.text('Отклики: 3'), findsNothing); // кнопка сайта не дублируется
+    expect(find.text('Закрыть набор'), findsOneWidget);
+    expect(find.text('Откликов: 4'), findsOneWidget);
+    expect(find.text('Смотреть отклики: 4'), findsNothing);
+  });
+
+  for (final open in [true, false]) {
+    testWidgets('отклики, набор ${open ? 'открыт' : 'закрыт'}: карточка автора, действия и пояснение', (tester) async {
+      String go(String what, String label) =>
+          '<form method="post" action="/me/brand/replies/5/$what"><button class="btn btn-sm" type="submit">$label</button></form>';
+      final html = '''
+<section class="dash-main"><header class="dash-head"><div><p><a href="/me/brand/requests">Мои объявления</a></p><h1>Отклики</h1><p>Модели, Душанбе.</p></div></header>
+<p class="msg">«Выбрать» — автор узнает, что вы его берёте. «Написать» — сначала обсудить. Новый разговор с автором — 1 контакт. <a href="/me/brand/plan">Подписка</a></p>
+<div class="replies"><article class="reply is-fresh"><a class="reply-photo" href="/p/12"><span aria-hidden="true">ТА</span></a><div class="reply-body">
+<p class="reply-top"><span class="st st-pending">Новый</span><time>08.12</time></p><h2><a href="/p/12">Тестовый Автор</a></h2>
+<p class="meta">Модель, Душанбе</p><p class="reply-price">Съёмка — <b>400 сомони</b></p>
+<div class="acts">${open ? go('pick', 'Выбрать') : ''}${go('chat', 'Написать')}
+<form method="post" action="/me/brand/replies/5/skip"><button class="txt" type="submit">Не подходит</button></form></div></div></article></div></section>''';
+      final links = <String>[];
+      final sent = <String>[];
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SiteHtmlView(
+            root: Parse.doc(html).querySelector('.dash-main')!,
+            base: Uri.parse('https://namo.tj/me/brand/requests/230'),
+            cookie: '',
+            onLink: (h) async => links.add(h),
+            onSubmit: (s) async => sent.add(s.action),
+          ),
+        ),
+      ));
+      expect(find.text('Мои объявления'), findsNothing);
+      expect(find.textContaining('автор узнает', findRichText: true), open ? findsOneWidget : findsNothing);
+      expect(find.textContaining('сначала обсудить', findRichText: true), findsOneWidget);
+      expect(find.text('Выбрать'), open ? findsOneWidget : findsNothing);
+      await tester.tap(find.text('Смотреть анкету'));
+      expect(links, ['/p/12']);
+      for (final b in [if (open) 'Выбрать', 'Написать', 'Не подходит']) {
+        await tester.tap(find.text(b));
+        await tester.pumpAndSettle();
+      }
+      expect(sent, [if (open) '/me/brand/replies/5/pick', '/me/brand/replies/5/chat', '/me/brand/replies/5/skip']);
+    });
+  }
+
   testWidgets('анкета ждёт оплаты: кнопка удаления запрашивает подтверждение и шлёт id', (tester) async {
     const unpaidHtml = '''
 <section class="dash-main">

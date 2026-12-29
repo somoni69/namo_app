@@ -49,6 +49,11 @@ abstract final class PayFlow {
             : 'Войдите или создайте аккаунт по номеру телефона.',
       );
       if (!ok || !context.mounted) return;
+      if (Session.instance.demo) {
+        // Вошёл проверяющий: этого автора в демо-мире нет, показываем кабинет — как pay.js на сайте.
+        await Nav.open(context, '/me');
+        return;
+      }
     }
 
     Map<String, dynamic> r;
@@ -142,6 +147,13 @@ abstract final class PayFlow {
   /// SmartPay открывается в браузере поверх приложения (не WebView: проверка «не робот»
   /// в рамке не проходит). Приложение ждёт ответа сайта /pay/state/<ключ>.
   static Future<String?> _waitPayment(BuildContext context, String token, String title, int amount) async {
+    if (Session.instance.demo) {
+      try {
+        return await _withSpinner(context, NamoApi.payDemo(token));
+      } on SiteException {
+        return null;
+      }
+    }
     final url = SiteHttp.instance.resolve('/pay/$token/go');
     await External.openInBrowser(url);
     if (!context.mounted) return null;

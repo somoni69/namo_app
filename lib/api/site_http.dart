@@ -64,6 +64,10 @@ class SiteHttp {
   /// Заголовок Cookie для своих картинок, которые требуют входа (фото в чате).
   Future<String> cookieHeader() => CookieStore.instance.header();
 
+  /// Вошёл проверяющий Apple или Google: сайт отправляет его запросы в отдельный демо-мир
+  /// (site/reviewgate.py, cookie tb_demo). Там выдуманные авторы и бесплатная «оплата», а Telegram нет.
+  Future<bool> inDemo() async => (await CookieStore.instance.value('tb_demo'))?.isNotEmpty == true;
+
   Future<bool> hasSession() async => (await CookieStore.instance.value('tb'))?.isNotEmpty == true;
 
   Future<SiteResponse> get(String path, {Map<String, String>? query, bool json = false}) {
@@ -74,12 +78,20 @@ class SiteHttp {
     return _send('GET', uri, json: json);
   }
 
-  Future<SiteResponse> post(String path, Map<String, String> form, {bool json = true}) =>
-      _send('POST', resolve(path), body: _Body.form(form.entries.toList()), json: json);
+  Future<SiteResponse> post(
+    String path,
+    Map<String, String> form, {
+    bool json = true,
+    Duration timeout = const Duration(seconds: 25),
+  }) => _send('POST', resolve(path), body: _Body.form(form.entries.toList()), json: json, timeout: timeout);
 
   /// Форма с повторяющимися полями (`staged=a&staged=b`), как отправляет браузер.
-  Future<SiteResponse> postFields(String path, List<MapEntry<String, String>> fields, {bool json = false}) =>
-      _send('POST', resolve(path), body: _Body.form(fields), json: json);
+  Future<SiteResponse> postFields(
+    String path,
+    List<MapEntry<String, String>> fields, {
+    bool json = false,
+    Duration timeout = const Duration(seconds: 25),
+  }) => _send('POST', resolve(path), body: _Body.form(fields), json: json, timeout: timeout);
 
   /// Форма multipart/form-data: поля и файлы (поле, имя файла, байты, тип).
   Future<SiteResponse> multipart(

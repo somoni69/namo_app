@@ -396,10 +396,13 @@ class Pill extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 200),
-                  style: BrandText.body(size: 15, weight: selected ? 700 : 500, color: fg),
-                  child: Text(label),
+                // Длинное название переносится на вторую строку, а не вылезает за рамку.
+                Flexible(
+                  child: AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 200),
+                    style: BrandText.body(size: 15, weight: selected ? 700 : 500, color: fg),
+                    child: Text(label),
+                  ),
                 ),
                 if (trailing != null) ...[
                   const SizedBox(width: 4),

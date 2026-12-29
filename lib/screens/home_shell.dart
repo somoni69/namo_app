@@ -46,7 +46,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
   /// Смена вкладки: новая вкладка быстро проявляется и чуть приподнимается, без рывка.
   late final _tabIn = AnimationController(vsync: this, duration: const Duration(milliseconds: 220), value: 1);
   final _built = <int>{0};
-  final _feed = GlobalKey<FeedScreenState>();
+  var _feed = GlobalKey<FeedScreenState>();
+  int _world = Session.instance.world;
   StreamSubscription<Uri>? _links;
   StreamSubscription<ForegroundPush>? _push;
   DateTime? _lastBack;
@@ -55,9 +56,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    Session.instance.addListener(_onSession);
     _links = widget.incomingLinks?.listen(_openLink);
     _push = PushService.instance.onForegroundMessage.listen(_onPush);
     unawaited(_openInitial());
+  }
+
+  /// Вошёл или вышел проверяющий: в демо-мире другие авторы и объявления, прежние списки не откроются.
+  void _onSession() {
+    if (!mounted || _world == Session.instance.world) return;
+    setState(() {
+      _world = Session.instance.world;
+      _feed = GlobalKey<FeedScreenState>();
+    });
   }
 
   Future<void> _openInitial() async {
@@ -75,6 +86,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
   void dispose() {
     _tabIn.dispose();
     WidgetsBinding.instance.removeObserver(this);
+    Session.instance.removeListener(_onSession);
     _links?.cancel();
     _push?.cancel();
     super.dispose();
@@ -150,8 +162,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
     final dark = _tab == 0;
     final pages = <Widget>[
       FeedScreen(key: _feed),
-      const SearchScreen(),
-      const RequestsScreen(),
+      SearchScreen(key: ValueKey('search$_world')),
+      RequestsScreen(key: ValueKey('requests$_world')),
       const ChatsScreen(),
       const ProfileScreen(),
     ];

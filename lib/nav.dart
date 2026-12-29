@@ -57,7 +57,7 @@ abstract final class Nav {
   static int? tabFor(Uri u) {
     if (!LinkPolicy.isInternal(u)) return null;
     return switch (u.path) {
-      '/' || '' => 0,
+      '/' || '' || '/app' => 0, // /app — «скачать приложение»: мы уже в нём
       '/catalog' => 1,
       '/requests' => 2,
       '/me/chats' => 3,

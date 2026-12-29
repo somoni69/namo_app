@@ -12,6 +12,7 @@ import 'api/site_http.dart';
 import 'config.dart';
 import 'push/push_service.dart';
 import 'screens/home_shell.dart';
+import 'ui/splash_intro.dart';
 import 'web/link_policy.dart';
 
 Future<void> main() async {
@@ -118,6 +119,8 @@ class NamoApp extends StatelessWidget {
           contentTextStyle: TextStyle(color: Colors.white, fontSize: 15),
         ),
       ),
+      // Заставка — поверх всех экранов: лента под ней уже загружается.
+      builder: (context, child) => SplashIntro(initialLink: initialLink, child: child!),
       home: HomeShell(
         key: HomeShell.navKey,
         initialLink: initialLink,
