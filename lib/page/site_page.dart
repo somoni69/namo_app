@@ -19,6 +19,7 @@ import '../screens/login_screen.dart';
 import '../ui/author_tile.dart';
 import '../ui/kit.dart';
 import '../ui/request_card.dart';
+import '../ui/sms_code.dart';
 import '../ui/dialogs.dart';
 import '../web/link_policy.dart';
 import 'settings_trim.dart';
@@ -31,10 +32,16 @@ import 'settings_trim.dart';
 /// формы — рисуется виджетами приложения. Формы отправляются как в браузере;
 /// если сайт ведёт на анкету, чат или вкладку, открывается нативный экран.
 class SitePageScreen extends StatefulWidget {
-  const SitePageScreen({super.key, required this.url, this.title});
+  const SitePageScreen({super.key, required this.url, this.title, this.post = false, this.closeOnLogin = false});
 
   final Uri url;
   final String? title;
+
+  /// Страница открывается отправкой формы без полей («Подтвердите номер» → SMS).
+  final bool post;
+
+  /// Открыта с экрана входа («Забыли пароль?»): вошли — закрываем, дальше решает он.
+  final bool closeOnLogin;
 
   @override
   State<SitePageScreen> createState() => _SitePageScreenState();
@@ -119,7 +126,9 @@ class _SitePageScreenState extends State<SitePageScreen> with WidgetsBindingObse
   Future<void> _load(Uri u) async {
     setState(() => _error = null);
     try {
-      final res = await SiteHttp.instance.get(u.toString());
+      final res = widget.post && _root == null && u == widget.url
+          ? await SiteHttp.instance.postFields(u.toString(), const [], timeout: NamoApi.smsTimeout)
+          : await SiteHttp.instance.get(u.toString());
       await _show(res, requested: u);
     } on SiteException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -138,6 +147,11 @@ class _SitePageScreenState extends State<SitePageScreen> with WidgetsBindingObse
       return;
     }
     if (to.path.startsWith('/login') && to.path != requested.path) {
+      if (widget.closeOnLogin) {
+        toast(context, 'Прошло много времени. Введите номер ещё раз.');
+        nav.maybePop();
+        return;
+      }
       final ok = await LoginScreen.show(context);
       if (!mounted) return;
       if (ok) {
@@ -182,7 +196,7 @@ class _SitePageScreenState extends State<SitePageScreen> with WidgetsBindingObse
 
   /// Как forms.js на сайте: «Объявление отозвано» и «Принято» показываем один раз, после обновления страницы их нет.
   static Uri _withoutNotices(Uri u) {
-    const once = {'saved', 'queued', 'withdrawn', 'refused'};
+    const once = {'saved', 'queued', 'withdrawn', 'refused', 'sms'};
     if (!u.queryParameters.keys.any(once.contains)) return u;
     final q = {
       for (final e in u.queryParametersAll.entries)
@@ -190,6 +204,13 @@ class _SitePageScreenState extends State<SitePageScreen> with WidgetsBindingObse
     };
     return Uri(scheme: u.scheme, host: u.host, port: u.hasPort ? u.port : null, path: u.path, queryParameters: q.isEmpty ? null : q);
   }
+
+  /// Формы, после которых человек входит или выходит: экраны дальше должны это уже знать.
+  static bool _changesLogin(String path) =>
+      path == '/logout' ||
+      path.startsWith('/account/') ||
+      path.startsWith('/login/new/') ||
+      RegExp(r'^/add/[a-z]+/start$').hasMatch(path);
 
   Future<void> _submit(SiteFormSubmit s) async {
     if (_busy) return;
@@ -207,10 +228,10 @@ class _SitePageScreenState extends State<SitePageScreen> with WidgetsBindingObse
         return;
       }
       final res = s.files.isEmpty
-          ? await SiteHttp.instance.postFields(action.toString(), s.fields)
+          ? await SiteHttp.instance.postFields(action.toString(), s.fields, timeout: _changesLogin(action.path) || action.path == '/me/phone' ? NamoApi.smsTimeout : const Duration(seconds: 25))
           : await SiteHttp.instance.multipart(action.toString(), s.fields, s.files);
-      if (action.path == '/logout') {
-        await Session.instance.refresh(); // иначе экран входа решит, что человек ещё вошёл
+      if (_changesLogin(action.path)) {
+        await Session.instance.refresh();
         unawaited(PushService.instance.syncWithSession());
       } else {
         unawaited(Session.instance.refresh());
@@ -218,6 +239,11 @@ class _SitePageScreenState extends State<SitePageScreen> with WidgetsBindingObse
       if (!mounted) return;
       if (res.status == 403) {
         toast(context, 'Сайт не принял действие. Обновите страницу и попробуйте ещё раз.');
+        return;
+      }
+      // Telegram после смены пароля отключён: сайт предлагает подключить его снова — сначала покажем это.
+      if (widget.closeOnLogin && Session.instance.loggedIn && res.url.path != '/me/telegram') {
+        Navigator.of(context).pop();
         return;
       }
       await _show(res, requested: action); // сравниваем с адресом формы: ушли на чат или анкету — нативный экран
@@ -235,6 +261,20 @@ class _SitePageScreenState extends State<SitePageScreen> with WidgetsBindingObse
       await _load(u); // вкладки страницы: ?days=30, ?list=2
       return;
     }
+    // Код из SMS: «Изменить номер» и «Вернуться в настройки» — на этом же экране, без стопки одинаковых.
+    if (_url.path == '/account/code' &&
+        SiteHttp.isSite(u) &&
+        (u.path == '/account/forgot' || u.path == '/me/settings' || u.path.startsWith('/add/'))) {
+      await _load(u);
+      return;
+    }
+    if (SiteHttp.isSite(u) &&
+        u.path == '/login' &&
+        u.queryParameters['via'] != 'telegram' &&
+        (widget.closeOnLogin || Session.instance.loggedIn)) {
+      Navigator.of(context).maybePop(); // «Вспомнили пароль? Войти»
+      return;
+    }
     if (SiteHttp.isSite(u) && u.path == '/login' && u.queryParameters['via'] == 'telegram') {
       await _telegramLogin(u.resolve(u.queryParameters['next'] ?? '/me'));
       return;
@@ -247,6 +287,10 @@ class _SitePageScreenState extends State<SitePageScreen> with WidgetsBindingObse
   /// «Войти через Telegram» на странице сайта: сразу код для бота, потом — туда, куда вела ссылка (своя анкета).
   Future<void> _telegramLogin(Uri next) async {
     if (!await LoginScreen.showTelegram(context) || !mounted) return;
+    if (widget.closeOnLogin) {
+      Navigator.of(context).pop();
+      return;
+    }
     final screen = SiteHttp.isSite(next) ? Nav.nativeFor(next) : null;
     if (screen != null) {
       await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => screen));
@@ -1513,6 +1557,16 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
     // У формы поиска «Найти» — значок внутри поля (_SearchInput), отдельная кнопка не нужна.
     if (form != null && form.isSearch) return const SizedBox.shrink();
     final hasRedSibling = form != null && form.element.querySelector('.btn-red') != null;
+    if (b.attributes.containsKey('data-code-again') && form != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: SmsAgainButton(
+          label: label,
+          wait: int.tryParse(b.attributes['data-wait'] ?? '') ?? 0,
+          onPressed: () => _submitForm(form, b),
+        ),
+      );
+    }
     final red = b.classes.contains('btn-red') ||
         (!hasRedSibling && (b.attributes['type'] ?? 'submit') == 'submit' && b.classes.contains('btn-lg') &&
             !(form?.element.querySelector('input[name=new]') != null)); // «Создать новый аккаунт»: главная кнопка — вход через Telegram
@@ -1558,6 +1612,12 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
         hint: e.attributes['placeholder'] ?? 'Поиск',
         maxLength: int.tryParse(e.attributes['maxlength'] ?? ''),
         onSubmit: () => _submitForm(form, null),
+      );
+    }
+    if (e.attributes.containsKey('data-code')) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: SmsCodeField(ctrl: ctrl, error: e.attributes['aria-invalid'] == 'true', onSubmit: () => _submitForm(form, null)),
       );
     }
     final password = type == 'password';

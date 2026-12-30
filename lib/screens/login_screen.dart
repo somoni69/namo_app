@@ -7,8 +7,10 @@ import '../api/namo_api.dart';
 import '../api/site_http.dart';
 import '../config.dart';
 import '../nav.dart';
+import '../page/site_page.dart';
 import '../ui/kit.dart';
 import '../ui/dialogs.dart';
+import 'sms_code_screen.dart';
 
 /// Вход по номеру и паролю — как окно оплаты на сайте (/account/enter):
 /// новый номер создаёт аккаунт, известный — входит. Telegram — веб-страницей.
@@ -87,6 +89,19 @@ class _LoginScreenState extends State<LoginScreen> {
         Navigator.of(context).pop(true);
         return;
       }
+      if (res.sms case final sms?) {
+        setState(() => _busy = false);
+        final done = await Navigator.of(context).push<Object>(
+          MaterialPageRoute(builder: (_) => SmsCodeScreen(phone: sms.phone, wait: sms.wait)),
+        );
+        if (!mounted) return;
+        if (done == true) {
+          Navigator.of(context).pop(true);
+        } else if (done is String) {
+          _setErr('phone', done);
+        }
+        return;
+      }
       if (res.twin) {
         FocusScope.of(context).unfocus();
         setState(() => _twin = true);
@@ -99,6 +114,21 @@ class _LoginScreenState extends State<LoginScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Номер → код из SMS → новый пароль. Пока SMS на сайте выключены, он сам ведёт в поддержку.
+  Future<void> _forgot() async {
+    final nav = Navigator.of(context);
+    await nav.push<void>(
+      MaterialPageRoute(
+        builder: (_) => SitePageScreen(
+          url: SiteHttp.instance.resolve('/account/forgot?next=/me'),
+          title: 'Забыли пароль?',
+          closeOnLogin: true,
+        ),
+      ),
+    );
+    if (mounted && Session.instance.loggedIn) nav.pop(true);
   }
 
   Future<void> _telegram() async {
@@ -252,6 +282,8 @@ class _LoginScreenState extends State<LoginScreen> {
               'Вы здесь впервые? Придумайте пароль, от 6 знаков: аккаунт создастся сам.',
               style: BrandText.body(size: 14, color: Brand.ink3),
             ),
+            const SizedBox(height: 10),
+            _Link('Забыли пароль?', _forgot),
             const SizedBox(height: 24),
             if (_twin)
               Btn('Создать новый аккаунт', kind: BtnKind.outline, onPressed: _submit, busy: _busy)
@@ -275,10 +307,6 @@ class _LoginScreenState extends State<LoginScreen> {
                 Text('.', style: BrandText.body(size: 13, color: Brand.ink3)),
               ],
             ),
-            const SizedBox(height: 10),
-            _Link('Забыли пароль?', () => Nav.open(context, '/support', title: 'Поддержка')),
-            const SizedBox(height: 8),
-            Text('Забыли пароль? Напишите в поддержку — пришлём ссылку на новый.', style: BrandText.body(size: 13, color: Brand.ink3)),
             const SizedBox(height: 18),
             Center(
               child: TextButton(

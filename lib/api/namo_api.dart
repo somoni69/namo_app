@@ -142,7 +142,8 @@ abstract final class NamoApi {
   /// Вход или регистрация по номеру и паролю (`/account/enter`, как окно оплаты на сайте).
   /// Возвращает null при успехе или поле и причину. twin — на сайте номера нет, но с ним есть анкета в боте:
   /// сначала предлагаем войти через Telegram. asNew — человек ответил, что анкета не его: создаём новый аккаунт.
-  static Future<({String field, String why, bool twin})?> enter(String phone, String password, {bool asNew = false}) async {
+  /// sms — номер новый: сайт отправил код, аккаунт появится после smsCode().
+  static Future<({String field, String why, bool twin, ({String phone, int wait})? sms})?> enter(String phone, String password, {bool asNew = false}) async {
     final res = await _http.post('/account/enter', {
       'phone_cc': 'tj',
       'phone': phone,
@@ -160,6 +161,32 @@ abstract final class NamoApi {
       field: '${j['field'] ?? 'password'}',
       why: '${j['why'] ?? 'Не получилось. Попробуйте ещё раз.'}',
       twin: j['twin'] == true,
+      sms: j['code'] == true ? (phone: '${j['phone'] ?? ''}', wait: (j['wait'] as num?)?.toInt() ?? 60) : null,
+    );
+  }
+
+  /// Сайт ждёт ответа сервиса SMS: иногда дольше обычного.
+  static const smsTimeout = Duration(seconds: 60);
+
+  /// Код из SMS для нового аккаунта. ok — аккаунт создан, вошли; lost — запрос кода пропал, начинать с номера.
+  static Future<({bool ok, bool lost, String why})> smsCode(String code) async {
+    final j = (await _http.post('/account/code', {'code': code}, timeout: smsTimeout)).json;
+    final ok = j['ok'] == true;
+    if (ok) {
+      await Session.instance.refresh();
+      unawaited(PushService.instance.syncWithSession());
+    }
+    return (ok: ok, lost: j['lost'] == true, why: '${j['why'] ?? 'Не получилось. Попробуйте ещё раз.'}');
+  }
+
+  /// Отправить код ещё раз. wait — через сколько секунд можно снова.
+  static Future<({bool ok, bool lost, String why, int wait})> smsAgain() async {
+    final j = (await _http.post('/account/code/again', const {}, timeout: smsTimeout)).json;
+    return (
+      ok: j['ok'] == true,
+      lost: j['lost'] == true,
+      why: '${j['why'] ?? 'Не получилось. Попробуйте ещё раз.'}',
+      wait: (j['wait'] as num?)?.toInt() ?? 0,
     );
   }
 

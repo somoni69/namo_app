@@ -473,6 +473,12 @@ abstract final class Parse {
       tipsNote: tipsNote,
       createHint: d.querySelector('.empty a[href="/add"]') == null ? '' : _t(d.querySelector('.empty > p')),
       botTwin: d.querySelector('.push-hint a[href="/me/telegram"]') != null,
+      phoneAsk: d
+              .querySelectorAll('.push-hint')
+              .where((x) => x.querySelector('form[action="/me/phone"]') != null)
+              .map((x) => _t(x.querySelector('p')))
+              .firstOrNull ??
+          '',
     );
   }
 

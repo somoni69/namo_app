@@ -519,6 +519,7 @@ class Me {
     this.tipsNote = '',
     this.createHint = '',
     this.botTwin = false,
+    this.phoneAsk = '',
   });
 
   /// creator | brand | none (роль ещё не выбрана)
@@ -555,6 +556,9 @@ class Me {
 
   /// В боте есть анкета с номером этого аккаунта, а Telegram не подключён: предлагаем сделать один аккаунт.
   final bool botTwin;
+
+  /// «Подтвердите номер»: что написал сайт. Пусто — подтверждать нечего.
+  final String phoneAsk;
 
   bool get isBrand => role == 'brand';
   bool get isCreator => role == 'creator';

@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/namo_api.dart';
+import '../api/site_http.dart';
 import '../config.dart';
 import '../nav.dart';
+import '../page/site_page.dart';
 import '../pay/pay_flow.dart';
 import '../ui/kit.dart';
 import 'login_screen.dart';
@@ -20,6 +22,16 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _open(String path, String title) async {
     await Nav.open(context, path, title: title);
+    await Session.instance.refresh();
+  }
+
+  /// Сайт отправляет SMS и ведёт на ввод кода, потом — в настройки.
+  Future<void> _confirmPhone() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SitePageScreen(url: SiteHttp.instance.resolve('/me/phone'), title: 'Подтвердите номер', post: true),
+      ),
+    );
     await Session.instance.refresh();
   }
 
@@ -66,7 +78,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   else if (me == null)
                     _Guest(onLogin: () => LoginScreen.show(context), onOpen: _open)
                   else
-                    _Cabinet(me: me, onOpen: _open, onLogout: _logout),
+                    _Cabinet(me: me, onOpen: _open, onLogout: _logout, onConfirmPhone: _confirmPhone),
                 ],
               ),
             );
@@ -136,10 +148,11 @@ class _Guest extends StatelessWidget {
 }
 
 class _Cabinet extends StatelessWidget {
-  const _Cabinet({required this.me, required this.onOpen, required this.onLogout});
+  const _Cabinet({required this.me, required this.onOpen, required this.onLogout, required this.onConfirmPhone});
   final Me me;
   final Future<void> Function(String, String) onOpen;
   final VoidCallback onLogout;
+  final VoidCallback onConfirmPhone;
 
   @override
   Widget build(BuildContext context) {
@@ -191,7 +204,23 @@ class _Cabinet extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 20),
-          if (me.botTwin) ...[_BotTwinCard(onTap: () => onOpen('/me/telegram', 'Один аккаунт')), const SizedBox(height: 12)],
+          // Анкета с тем же номером уже есть в боте: подключить Telegram — и аккаунт станет один.
+          if (me.botTwin)
+            _HintCard(
+              title: 'У вас уже есть анкета в боте NAMO?',
+              text: 'В ней указан ваш номер. Подключите Telegram: анкета и чаты станут общими.',
+              button: 'Подключить Telegram',
+              icon: Icons.send_rounded,
+              onTap: () => onOpen('/me/telegram', 'Один аккаунт'),
+            ),
+          if (me.phoneAsk.isNotEmpty)
+            _HintCard(
+              title: 'Подтвердите номер',
+              text: me.phoneAsk,
+              button: 'Получить код',
+              icon: Icons.sms_outlined,
+              onTap: onConfirmPhone,
+            ),
           if (me.role == 'none')
             _RedCard(
               title: 'Кто вы в NAMO?',
@@ -356,24 +385,29 @@ class _Cabinet extends StatelessWidget {
   }
 }
 
-/// Анкета с тем же номером уже есть в боте: подключить Telegram — и аккаунт станет один.
-class _BotTwinCard extends StatelessWidget {
-  const _BotTwinCard({required this.onTap});
+/// Спокойная подсказка про аккаунт: подключить Telegram, подтвердить номер.
+class _HintCard extends StatelessWidget {
+  const _HintCard({required this.title, required this.text, required this.button, required this.icon, required this.onTap});
+  final String title;
+  final String text;
+  final String button;
+  final IconData icon;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return Container(
+      margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(color: Brand.sheet, borderRadius: BorderRadius.circular(18)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('У вас уже есть анкета в боте NAMO?', style: BrandText.display(size: 18, weight: 800)),
+          Text(title, style: BrandText.display(size: 18, weight: 800)),
           const SizedBox(height: 6),
-          Text('В ней указан ваш номер. Подключите Telegram: анкета и чаты станут общими.', style: BrandText.body(size: 15)),
+          Text(text, style: BrandText.body(size: 15)),
           const SizedBox(height: 14),
-          Btn('Подключить Telegram', kind: BtnKind.dark, height: 46, icon: Icons.send_rounded, onPressed: onTap),
+          Btn(button, kind: BtnKind.dark, height: 46, icon: icon, onPressed: onTap),
         ],
       ),
     );
