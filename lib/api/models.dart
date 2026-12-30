@@ -518,6 +518,7 @@ class Me {
     required this.hasProfile,
     this.tipsNote = '',
     this.createHint = '',
+    this.botTwin = false,
   });
 
   /// creator | brand | none (роль ещё не выбрана)
@@ -551,6 +552,9 @@ class Me {
 
   /// Текст под «Создайте анкету»: сайт сам ставит туда цену размещения.
   final String createHint;
+
+  /// В боте есть анкета с номером этого аккаунта, а Telegram не подключён: предлагаем сделать один аккаунт.
+  final bool botTwin;
 
   bool get isBrand => role == 'brand';
   bool get isCreator => role == 'creator';

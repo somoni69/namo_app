@@ -191,6 +191,7 @@ class _Cabinet extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 20),
+          if (me.botTwin) ...[_BotTwinCard(onTap: () => onOpen('/me/telegram', 'Один аккаунт')), const SizedBox(height: 12)],
           if (me.role == 'none')
             _RedCard(
               title: 'Кто вы в NAMO?',
@@ -349,6 +350,30 @@ class _Cabinet extends StatelessWidget {
           _Item(icon: Icons.menu_book_outlined, title: 'Блог', onTap: () => onOpen('/blog', 'Блог')),
           _Item(icon: Icons.help_outline_rounded, title: 'Поддержка', onTap: () => onOpen('/support', 'Поддержка')),
           _Item(icon: Icons.logout_rounded, title: 'Выйти', onTap: onLogout, last: true),
+        ],
+      ),
+    );
+  }
+}
+
+/// Анкета с тем же номером уже есть в боте: подключить Telegram — и аккаунт станет один.
+class _BotTwinCard extends StatelessWidget {
+  const _BotTwinCard({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(color: Brand.sheet, borderRadius: BorderRadius.circular(18)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('У вас уже есть анкета в боте NAMO?', style: BrandText.display(size: 18, weight: 800)),
+          const SizedBox(height: 6),
+          Text('В ней указан ваш номер. Подключите Telegram: анкета и чаты станут общими.', style: BrandText.body(size: 15)),
+          const SizedBox(height: 14),
+          Btn('Подключить Telegram', kind: BtnKind.dark, height: 46, icon: Icons.send_rounded, onPressed: onTap),
         ],
       ),
     );

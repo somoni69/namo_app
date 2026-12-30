@@ -140,13 +140,15 @@ abstract final class NamoApi {
   static const _enterTimeout = Duration(seconds: 90);
 
   /// Вход или регистрация по номеру и паролю (`/account/enter`, как окно оплаты на сайте).
-  /// Возвращает null при успехе или (поле, причина).
-  static Future<(String, String)?> enter(String phone, String password) async {
+  /// Возвращает null при успехе или поле и причину. twin — на сайте номера нет, но с ним есть анкета в боте:
+  /// сначала предлагаем войти через Telegram. asNew — человек ответил, что анкета не его: создаём новый аккаунт.
+  static Future<({String field, String why, bool twin})?> enter(String phone, String password, {bool asNew = false}) async {
     final res = await _http.post('/account/enter', {
       'phone_cc': 'tj',
       'phone': phone,
       'password': password,
       'next': '/me',
+      if (asNew) 'new': phone,
     }, timeout: _enterTimeout);
     final j = res.json;
     if (j['ok'] == true) {
@@ -154,7 +156,11 @@ abstract final class NamoApi {
       unawaited(PushService.instance.syncWithSession());
       return null;
     }
-    return ('${j['field'] ?? 'password'}', '${j['why'] ?? 'Не получилось. Попробуйте ещё раз.'}');
+    return (
+      field: '${j['field'] ?? 'password'}',
+      why: '${j['why'] ?? 'Не получилось. Попробуйте ещё раз.'}',
+      twin: j['twin'] == true,
+    );
   }
 
   /// Вход через Telegram: ключ, код для бота и ссылка на бота (cookie браузера входа сохраняется в CookieStore).

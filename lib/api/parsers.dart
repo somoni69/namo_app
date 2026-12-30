@@ -472,6 +472,7 @@ abstract final class Parse {
       hasProfile: profileUrl != null || (role == 'creator' && d.querySelector('.empty a[href="/add"]') == null),
       tipsNote: tipsNote,
       createHint: d.querySelector('.empty a[href="/add"]') == null ? '' : _t(d.querySelector('.empty > p')),
+      botTwin: d.querySelector('.push-hint a[href="/me/telegram"]') != null,
     );
   }
 

@@ -39,8 +39,16 @@ void trimSettings(dom.Element root) {
       notify.remove();
     } else {
       for (final p in rows.map((r) => r.querySelector('p')).nonNulls) {
-        if (text(p).startsWith('Подключён')) p.text = 'Подключён: уведомления и бот NAMO.';
-        if (text(p).startsWith('По желанию')) p.text = 'Нажмите «Подключить», потом «Старт» в боте.';
+        final t = text(p);
+        if (t.startsWith('Подключён')) {
+          p.text = t.contains('закрыли бота')
+              ? 'Уведомления не доходят: откройте бота и нажмите «Старт».'
+              : t.contains('выключили')
+              ? 'Подключён, уведомления выключены.'
+              : 'Подключён: один аккаунт с ботом, уведомления приходят.';
+        } else if (t.startsWith('По желанию') || t.startsWith('Бот и сайт станут')) {
+          p.text = 'Один аккаунт с ботом. Нажмите «Подключить», потом «Старт» в боте.';
+        }
       }
     }
   }

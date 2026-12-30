@@ -14,11 +14,13 @@ import '../api/site_http.dart';
 import '../config.dart';
 import '../nav.dart';
 import '../pay/pay_flow.dart';
+import '../push/push_service.dart';
 import '../screens/login_screen.dart';
 import '../ui/author_tile.dart';
 import '../ui/kit.dart';
 import '../ui/request_card.dart';
 import '../ui/dialogs.dart';
+import '../web/link_policy.dart';
 import 'settings_trim.dart';
 
 /// Страница сайта NAMO, нарисованная нативно.
@@ -38,7 +40,7 @@ class SitePageScreen extends StatefulWidget {
   State<SitePageScreen> createState() => _SitePageScreenState();
 }
 
-class _SitePageScreenState extends State<SitePageScreen> {
+class _SitePageScreenState extends State<SitePageScreen> with WidgetsBindingObserver {
   late Uri _url = widget.url;
   dom.Element? _root;
   String _title = '';
@@ -51,17 +53,45 @@ class _SitePageScreenState extends State<SitePageScreen> {
   Timer? _live;
   int _liveTries = 0;
 
+  /// Человек ушёл в бот подключать Telegram: вернётся — покажем, что получилось.
+  bool _inBot = false;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _title = widget.title ?? '';
     _load(_url);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _live?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _inBot) unawaited(_afterBot());
+  }
+
+  Future<void> _afterBot() async {
+    try {
+      final from = _url;
+      final res = await SiteHttp.instance.get(from.toString());
+      if (!mounted || _url != from || !res.ok) return;
+      // Подключили — сайт ведёт с /me/telegram в настройки. Ещё нет — ждём следующего возвращения.
+      final done = Parse.doc(res.body).querySelector('form[action="/me/notes/telegram"] button[name=off]') != null;
+      if (!done) return;
+      _inBot = false;
+      await _show(res, requested: from);
+      await Session.instance.refresh();
+    } catch (_) {} // нет связи — страница остаётся как была
+  }
+
+  void _noteBot(Uri to) {
+    if (const {'/me/telegram', '/me/settings'}.contains(_url.path) && LinkPolicy.telegramToNative(to) != null) _inBot = true;
   }
 
   /// Как livestate.js на сайте: первые две минуты раз в 5 секунд, дальше реже, около часа.
@@ -102,6 +132,7 @@ class _SitePageScreenState extends State<SitePageScreen> {
     final nav = Navigator.of(context);
     final to = res.url;
     if (!SiteHttp.isSite(to)) {
+      _noteBot(to);
       await Nav.open(context, to.toString());
       if (_root == null && mounted) nav.maybePop();
       return;
@@ -110,7 +141,9 @@ class _SitePageScreenState extends State<SitePageScreen> {
       final ok = await LoginScreen.show(context);
       if (!mounted) return;
       if (ok) {
-        await _load(requested);
+        // «Войти с номером и паролем» (/logout?next=/me/telegram): возвращаемся на страницу, а не на адрес выхода.
+        final next = to.queryParameters['next'] ?? '';
+        await _load(requested.path == '/logout' && next.startsWith('/me') ? to.resolve(next) : requested);
       } else {
         nav.maybePop();
       }
@@ -137,7 +170,9 @@ class _SitePageScreenState extends State<SitePageScreen> {
     var title = h1.isNotEmpty ? h1 : (d.querySelector('title')?.text ?? '').replaceAll(RegExp(r'\s*—\s*NAMO.*$'), '').trim();
     if (title.isEmpty) title = widget.title ?? '';
     setState(() {
-      _url = _withoutNotices(to);
+      // Страница пришла в ответ на форму (data-here): обновлять нужно обычный адрес, а не адрес формы.
+      final here = root?.querySelector('[data-here]')?.attributes['data-here'] ?? '';
+      _url = here.startsWith('/') ? to.resolve(here) : _withoutNotices(to);
       _root = root;
       _title = title;
       _gen++;
@@ -174,7 +209,12 @@ class _SitePageScreenState extends State<SitePageScreen> {
       final res = s.files.isEmpty
           ? await SiteHttp.instance.postFields(action.toString(), s.fields)
           : await SiteHttp.instance.multipart(action.toString(), s.fields, s.files);
-      unawaited(Session.instance.refresh());
+      if (action.path == '/logout') {
+        await Session.instance.refresh(); // иначе экран входа решит, что человек ещё вошёл
+        unawaited(PushService.instance.syncWithSession());
+      } else {
+        unawaited(Session.instance.refresh());
+      }
       if (!mounted) return;
       if (res.status == 403) {
         toast(context, 'Сайт не принял действие. Обновите страницу и попробуйте ещё раз.');
@@ -195,8 +235,24 @@ class _SitePageScreenState extends State<SitePageScreen> {
       await _load(u); // вкладки страницы: ?days=30, ?list=2
       return;
     }
+    if (SiteHttp.isSite(u) && u.path == '/login' && u.queryParameters['via'] == 'telegram') {
+      await _telegramLogin(u.resolve(u.queryParameters['next'] ?? '/me'));
+      return;
+    }
+    _noteBot(u);
     await Nav.open(context, u.toString());
     if (mounted && SiteHttp.isSite(u)) unawaited(_refreshQuiet());
+  }
+
+  /// «Войти через Telegram» на странице сайта: сразу код для бота, потом — туда, куда вела ссылка (своя анкета).
+  Future<void> _telegramLogin(Uri next) async {
+    if (!await LoginScreen.showTelegram(context) || !mounted) return;
+    final screen = SiteHttp.isSite(next) ? Nav.nativeFor(next) : null;
+    if (screen != null) {
+      await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => screen));
+    } else if (SiteHttp.isSite(next)) {
+      await Nav.open(context, next.toString());
+    }
   }
 
   Future<void> _refreshQuiet() async {
@@ -561,7 +617,7 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
     }
     final inner = _blocks(e, form);
     if (inner.isEmpty) return const [];
-    if (c.contains('msg') || c.contains('err-summary') || c.contains('empty') || c.contains('band') || c.contains('todo') || c.contains('panel')) {
+    if (c.contains('msg') || c.contains('err-summary') || c.contains('empty') || c.contains('band') || c.contains('todo') || c.contains('panel') || c.contains('push-hint')) {
       return [
         _notice(
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: inner),
@@ -1458,7 +1514,8 @@ class _SiteHtmlViewState extends State<SiteHtmlView> {
     if (form != null && form.isSearch) return const SizedBox.shrink();
     final hasRedSibling = form != null && form.element.querySelector('.btn-red') != null;
     final red = b.classes.contains('btn-red') ||
-        (!hasRedSibling && (b.attributes['type'] ?? 'submit') == 'submit' && b.classes.contains('btn-lg'));
+        (!hasRedSibling && (b.attributes['type'] ?? 'submit') == 'submit' && b.classes.contains('btn-lg') &&
+            !(form?.element.querySelector('input[name=new]') != null)); // «Создать новый аккаунт»: главная кнопка — вход через Telegram
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Btn(

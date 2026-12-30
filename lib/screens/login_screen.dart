@@ -26,6 +26,13 @@ class LoginScreen extends StatefulWidget {
     return ok == true || Session.instance.loggedIn;
   }
 
+  /// Сразу вход через Telegram, без номера и пароля. true — вошли.
+  static Future<bool> showTelegram(BuildContext context) async {
+    if (Session.instance.loggedIn) return true;
+    final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const _TelegramLogin()));
+    return ok == true || Session.instance.loggedIn;
+  }
+
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
@@ -39,11 +46,16 @@ class _LoginScreenState extends State<LoginScreen> {
   String _errField = '';
   String _err = '';
 
+  /// Анкета с этим номером есть в боте: ждём, войдёт человек через Telegram или создаст новый аккаунт.
+  bool _twin = false;
+  final _scroll = ScrollController();
+
   @override
   void dispose() {
     _phone.dispose();
     _pass.dispose();
     _passFocus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -69,13 +81,19 @@ class _LoginScreenState extends State<LoginScreen> {
       _err = '';
     });
     try {
-      final res = await NamoApi.enter(phone, _pass.text);
+      final res = await NamoApi.enter(phone, _pass.text, asNew: _twin);
       if (!mounted) return;
       if (res == null) {
         Navigator.of(context).pop(true);
         return;
       }
-      _setErr(res.$1, res.$2);
+      if (res.twin) {
+        FocusScope.of(context).unfocus();
+        setState(() => _twin = true);
+        if (_scroll.hasClients) _scroll.jumpTo(0);
+        return;
+      }
+      _setErr(res.field, res.why);
     } on SiteException catch (e) {
       if (mounted) _setErr('password', e.message);
     } finally {
@@ -170,12 +188,14 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
       body: SafeArea(
         child: ListView(
+          controller: _scroll,
           padding: const EdgeInsets.fromLTRB(Ui.pad, 8, Ui.pad, 24),
           children: [
             Text(
               widget.reason ?? 'Номер и пароль: с ними вы вернётесь к своим чатам, анкете и объявлениям.',
               style: BrandText.body(size: 16),
             ),
+            if (_twin) ...[const SizedBox(height: 18), _TwinCard(onTelegram: _busy ? null : _telegram)],
             const SizedBox(height: 26),
             Text('Номер телефона', style: label),
             const SizedBox(height: 8),
@@ -189,6 +209,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 LengthLimitingTextInputFormatter(14),
               ],
               style: BrandText.body(size: 17, color: Brand.ink, weight: 500),
+              onChanged: (_) {
+                if (_twin) setState(() => _twin = false); // другой номер — спросим сайт заново
+              },
               onSubmitted: (_) => _passFocus.requestFocus(),
               decoration: _deco(
                 '93 123 45 67',
@@ -230,14 +253,18 @@ class _LoginScreenState extends State<LoginScreen> {
               style: BrandText.body(size: 14, color: Brand.ink3),
             ),
             const SizedBox(height: 24),
-            Btn('Продолжить', onPressed: _submit, busy: _busy),
-            const SizedBox(height: 14),
-            Btn(
-              'Войти через Telegram',
-              onPressed: _busy ? null : _telegram,
-              kind: BtnKind.outline,
-              icon: Icons.send_rounded,
-            ),
+            if (_twin)
+              Btn('Создать новый аккаунт', kind: BtnKind.outline, onPressed: _submit, busy: _busy)
+            else ...[
+              Btn('Продолжить', onPressed: _submit, busy: _busy),
+              const SizedBox(height: 14),
+              Btn(
+                'Войти через Telegram',
+                onPressed: _busy ? null : _telegram,
+                kind: BtnKind.outline,
+                icon: Icons.send_rounded,
+              ),
+            ],
             const SizedBox(height: 18),
             Wrap(
               children: [
@@ -264,6 +291,36 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     );
   }
+}
+
+/// «Похоже, вы уже есть в боте»: второй аккаунт — только если человек сам так решит.
+class _TwinCard extends StatelessWidget {
+  const _TwinCard({required this.onTelegram});
+  final VoidCallback? onTelegram;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(color: Brand.sheet, borderRadius: BorderRadius.circular(18)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Похоже, вы уже есть в боте NAMO', style: BrandText.display(size: 19, weight: 800)),
+          const SizedBox(height: 6),
+          Text(
+            'Там есть анкета с этим номером. Войдите через Telegram, и это будет тот же аккаунт: анкета и чаты уже там.',
+            style: BrandText.body(size: 15),
+          ),
+          const SizedBox(height: 14),
+          Btn('Войти через Telegram', icon: Icons.send_rounded, onPressed: onTelegram),
+          const SizedBox(height: 12),
+          Text('Это не ваша анкета? Нажмите «Создать новый аккаунт» внизу.', style: BrandText.body(size: 14, color: Brand.ink3)),
+        ],
+      ),
+    ),
+  );
 }
 
 class _ErrText extends StatelessWidget {
